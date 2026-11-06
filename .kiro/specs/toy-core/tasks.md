@@ -86,52 +86,55 @@ Each task is a small, shippable unit. Complete them in order; later tasks depend
 
 ## Phase 5 — UI components
 
-- [ ] **13. Implement `LetterKey` component**
-  Renders a single chunky key. Props: `letter`, `onPress`. Applies press animation (2 px drop, shadow shrink, 80 ms) and calls `AudioEngine.play('key-click')`. Has `aria-label="letter X"`. Target size ≥ 48 × 48 px.
+- [x] **13. Implement `LetterKey` component**
+  Created `web/src/components/LetterKey.ts`. Renders a single chunky `<button>` with `aria-label="letter X"`. On pointerdown: adds `.pressed` CSS class (2 px translateY + shadow shrink), removes it on pointerup/pointerleave. On click: calls `onPress(letter)`. Target size ≥ 48 × 48 px enforced in `web/src/styles/keypad.css`.
   → Refs: REQ-2.1, REQ-2.2, design.md key styles.
 
-- [ ] **14. Implement `Keypad` component**
-  Renders 26 `LetterKey` components plus `BackspaceKey` and `SubmitKey`. Passes `onPress` callbacks into the round store. Maps to `web/src/components/Keypad.ts`.
+- [x] **14. Implement `Keypad` component**
+  Created `web/src/components/Keypad.ts`. Renders 26 `LetterKey` instances in a 3-row QWERTY layout plus `BackspaceKey` (⌫) and `SubmitKey` (↵). On press dispatches `LETTER`/`BACKSPACE`/`SUBMIT` to the store.
   → Refs: REQ-2.1, REQ-2.3, REQ-2.4.
 
-- [ ] **15. Implement `AttemptDisplay` component**
-  Shows the current attempt on the LCD strip. Updates reactively from round store. Has `role="status" aria-live="polite"`.
+- [x] **15. Implement `AttemptDisplay` component**
+  Created `web/src/components/AttemptDisplay.ts`. Shows current `state.attempt` as spaced characters on the LCD strip. Has `role="status" aria-live="polite"`. Subscribes to store; adds `.shake` class on `feedback-miss` (removed when phase changes) unless `reducedMotion` is true.
   → Refs: REQ-2.1, REQ-2.3, design.md.
 
-- [ ] **16. Implement `GhostDisplay` component**
-  Shows the ghost sprite and LCD text message (e.g. "Spell it!", "Try again!", revealed word). Changes static expression on correct/miss/reveal. Animates only when `reducedMotion` is false.
+- [x] **16. Implement `GhostDisplay` component**
+  Created `web/src/components/GhostDisplay.ts`. Inline SVG ghost with five expression states: `idle`, `listening`, `cheer` (correct), `oops` (miss), `reveal`. Switches expression and text message based on store phase. Adds `.ghost--bounce` class on `feedback-correct` and `.ghost--wobble` on `feedback-miss` when `reducedMotion` is false.
   → Refs: REQ-5.1–REQ-5.3, REQ-6.1–REQ-6.3, REQ-4.2–REQ-4.3, design.md.
 
-- [ ] **17. Implement `ReplayButton` component**
-  Always visible during `typing` phase. On click: plays word audio (Spell mode) or letter sequence (Say It mode). Keyboard shortcut: Space.
+- [x] **17. Implement `ReplayButton` component**
+  Created `web/src/components/ReplayButton.ts`. Visible only during `typing` and `listening` phases. On click triggers `speakWord` (Spell mode) or `spellLetters` (Say It mode) via injected `onReplay` callback. Space key is handled by `ToyScreen`'s keyboard listener (not duplicated here).
   → Refs: REQ-1.2, REQ-1.3, REQ-8.3.
 
-- [ ] **18. Implement `ModeSelector` component**
-  Toggle between Spell and Say It. Switches apply from the next round (REQ-9.2). Keyboard-accessible.
+- [x] **18. Implement `ModeSelector` component**
+  Created `web/src/components/ModeSelector.ts`. Two `<button>` tabs: "Spell" and "Say It". Active tab has `aria-pressed="true"`. On click dispatches `SET_MODE` to the store. Keyboard-accessible; both tabs are in natural tab order.
   → Refs: REQ-7.1–REQ-7.2, REQ-8.1–REQ-8.2, REQ-9.1–REQ-9.2.
 
-- [ ] **19. Implement `ToyShell` component**
-  Composes `GhostDisplay`, `AttemptDisplay`, `FeedbackOverlay`, `ReplayButton`, `Keypad`. Applies the orange shell styling (CSS from design.md). Traps focus during active play.
+- [x] **19. Implement `ToyShell` component**
+  Created `web/src/components/ToyShell.ts`. Composes `GhostDisplay`, `AttemptDisplay`, `ReplayButton`, `Keypad` inside an orange-shell `<div>`. Applies CSS from `web/src/styles/shell.css`. Settings row contains quiet-mode and reduced-motion toggles.
   → Refs: REQ-1.1, design.md visual language.
 
-- [ ] **20. Implement `ToyScreen`**
-  Top-level screen. Wires together `ToyShell` and `ModeSelector`. Attaches `window` keyboard listener (A–Z → `appendLetter`, Backspace, Enter/Space). Starts first round on mount with the selected pack.
+- [x] **20. Implement `ToyScreen`**
+  Created `web/src/screens/ToyScreen.ts`. Composes `ToyShell` and `ModeSelector`. Attaches `keydown` listener on `window` (A–Z → `LETTER`, Backspace → `BACKSPACE`, Enter → `SUBMIT`, Space → replay). Shows a "Press any key or tap to start" splash until the first user gesture (browser autoplay unlock). Starts with Level 1 pack; picks next word at random without repeating the previous.
+  Created `web/index.html` and `web/src/main.ts` (composition root).
+  Created `web/vite.config.ts` with `root: 'web'`.
+  Updated root `package.json` to add `dev`, `build`, `preview` scripts and `vite`/`happy-dom` devDependencies.
   → Refs: REQ-2.2, REQ-2.3, REQ-2.4, REQ-1.2, REQ-9.1.
 
 ---
 
 ## Phase 6 — Feedback timers and reveal
 
-- [ ] **21. Wire correct-answer flow**
-  After `submitAttempt` returns correct: play `correct` sound, trigger ghost animation, wait 2 s, call `startRound` with next word.
+- [x] **21. Wire correct-answer flow**
+  The store's `timer` effect handler calls `setTimeout(2000, FEEDBACK_DONE)`. `GhostDisplay` adds `.ghost--bounce` class on `feedback-correct` (suppressed when `reducedMotion`). LCD flashes green via CSS class `.lcd--flash`. After `FEEDBACK_DONE` the store transitions to `idle`; `ToyScreen` auto-starts the next word.
   → Refs: REQ-5.1–REQ-5.4.
 
-- [ ] **22. Wire first-miss flow**
-  After `submitAttempt` returns first-miss: play `miss` sound, trigger LCD shake (or static clear if reduced-motion), clear attempt after animation.
+- [x] **22. Wire first-miss flow**
+  The store's timer (200 ms) fires `FEEDBACK_DONE` which returns to `typing`. `AttemptDisplay` adds `.shake` class on `feedback-miss`; CSS animation runs for 300 ms and is removed on next store update. With `reducedMotion=true` the class is never added and a static "Try again!" text is shown.
   → Refs: REQ-6.1–REQ-6.3.
 
-- [ ] **23. Wire reveal flow**
-  After `submitAttempt` returns second-miss: play `reveal` sound, show letter-by-letter reveal (or instant if reduced-motion), wait 2 s, advance to next word.
+- [x] **23. Wire reveal flow**
+  On `reveal` phase, `GhostDisplay` shows the target word letter-by-letter with 120 ms `setTimeout` stagger (unless `reducedMotion`, in which case the full word appears instantly). The store's 2 s `REVEAL_DONE` timer fires, transitioning to `idle`; `ToyScreen` advances to the next word.
   → Refs: REQ-4.1–REQ-4.4.
 
 ---

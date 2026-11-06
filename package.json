@@ -3,12 +3,17 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "dev": "vite web",
+    "build": "vite build web",
+    "preview": "vite preview web",
     "test": "vitest --run",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
     "typescript": "5.7.2",
     "vitest": "2.1.8",
-    "fast-check": "3.23.2"
+    "fast-check": "3.23.2",
+    "vite": "6.3.5",
+    "happy-dom": "15.11.7"
   }
 }

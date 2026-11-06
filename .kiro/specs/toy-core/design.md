@@ -106,14 +106,19 @@ Schedule the next review time for a word after a correct or incorrect answer, us
 
 ---
 
+## Web app shell
+
+`web/index.html` is a minimal HTML page that imports `web/src/main.ts` as a module. `main.ts` is the composition root: it creates the `AudioEngine` (via `getDefaultEngine()`), sets up the `RoundStore` (via `createRoundStore`) wiring audio engine methods and `setTimeout`-based timers as effect handlers, then calls `mountToyScreen(document.body, store, engine)` to attach the DOM.
+
+Vite configuration (`web/vite.config.ts`) sets `root: 'web'` so `index.html` resolves from `web/`. The workspace `package.json` gains three scripts: `dev` (`vite`), `build` (`vite build`), and `preview` (`vite preview`). `vite` and `happy-dom` (current stable) are added to `devDependencies`.
+
 ## Component tree (web/)
 
 ```
 ToyScreen
 ├── ToyShell                  # orange plastic wrapper
-│   ├── GhostDisplay          # LCD strip: ghost sprite + text
+│   ├── GhostDisplay          # LCD strip: ghost SVG + text message
 │   ├── AttemptDisplay        # current typed letters on LCD
-│   ├── FeedbackOverlay       # correct/miss/reveal states
 │   ├── ReplayButton          # always visible during typing phase
 │   └── Keypad
 │       ├── LetterKey × 26
@@ -121,6 +126,20 @@ ToyScreen
 │       └── SubmitKey
 └── ModeSelector              # Spell | Say It toggle
 ```
+
+Each component is a plain TypeScript function that accepts a configuration object (including a reference to the `RoundStore`) and returns an `HTMLElement`. It subscribes to the store's `subscribe()` to react to state changes and updates its own DOM nodes in place. No framework is used. Component files live in `web/src/components/`. Styles are CSS custom properties in `web/src/styles/*.css`, imported by `main.ts` (Vite bundles them).
+
+## Speech fallback (`web/src/audio/speech-fallback.ts`)
+
+When a word or letter MP3 is missing or fails to fetch, the `AudioEngine` falls back to the Web Speech API:
+
+```ts
+// Called by AudioEngine when fetch/decode fails:
+export function speakWithFallback(text: string, rate?: number): Promise<void>
+export function speakLettersWithFallback(word: string, gapMs?: number): Promise<void>
+```
+
+`speakWithFallback` creates a `SpeechSynthesisUtterance` with `rate ≈ 0.8`, `lang = 'en-US'`, and resolves the returned `Promise` on the `end` event (or rejects on `error`). If `speechSynthesis` is unavailable it resolves immediately. `speakLettersWithFallback` calls `speakWithFallback` for each letter with a `gapMs` (default 400 ms) pause between letters (REQ-1.4). The module is a thin wrapper around `globalThis.speechSynthesis` to keep it testable with a fake.
 
 ---
 

@@ -72,3 +72,24 @@ How Kiro was used while building Spellbound. This feeds the submission write-up,
 - **Feedback loop 2 (review):** pressing Enter on an empty attempt counted as a miss, so a child pressing Enter by accident lost a try. Kiro added **REQ-2.7** to requirements.md, then **round P7**, then the code fix.
 - Also fixed the earlier follow-up: the web `wordAudioUrl` now re-exports the shared rule instead of copying it.
 - **Result:** type-check clean, **147 tests pass**.
+
+## 2026-11-07: toy-core Phases 5–6 (tasks 13–23, the toy's screen)
+- **Spec first, again:** Kiro updated the component tree and added a "Web app shell" section and the speech fallback to design.md before writing the UI.
+- **Kiro built:**
+  - **Components:** framework-free TypeScript DOM components (LetterKey, Keypad, AttemptDisplay, GhostDisplay with an inline-SVG ghost, ReplayButton, ModeSelector, ToyShell, ToyScreen), CSS tokens from design.md
+  - **App shell:** a Vite app shell, and a tap-to-start screen so browsers allow audio
+  - **Speech fallback:** the Web Speech API is used while the word MP3s don't exist yet
+  - **Tests:** happy-dom UI tests
+- **Kiro Free ran out:** the monthly limit hit at the very end of this run, during Kiro's own final self-check. All 23 tasks were already written and ticked.
+- **Checks:** type-check clean, **189 tests pass**, `vite build` succeeds (24 KB JS, 8 KB CSS gzipped to 7.8 KB and 2.3 KB).
+- **Browser review** (Claude, in the in-app browser):
+  - ✅ Spell round: the word is spoken (speech fallback), then the LCD shows "SPELL IT!".
+  - ✅ On-screen keys and physical keys both type; Backspace works.
+  - ✅ First miss: "TRY AGAIN!", and the attempt clears.
+  - ✅ Second miss: "THE WORD IS: S H E", then the next word after 2 s.
+  - ✅ Correct: "CORRECT!" and "✓ CAT", then the next word is spoken.
+  - ✅ No console errors.
+- **Open issues for Kiro** (once credits are back):
+  1. **Phone layout:** at 375 px the keypad is wider than the shell, and Q, P, A and L are cut off. Keys need to shrink (still at least 44 px) or the gaps tighten on narrow screens.
+  2. **Contrast:** the typed attempt is drawn in light green on the orange shell, outside the black LCD strip. Move it into the LCD, or give it its own dark panel (design.md contrast rule).
+  3. In dev, a missing `/audio/words/<word>.mp3` returns Vite's index.html with status 200. Check that the engine treats a non-audio response as missing; the fallback did speak, so this works today.

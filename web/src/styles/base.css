@@ -1,0 +1,69 @@
+/**
+ * base.css — Global resets and body defaults for Spellbound.
+ */
+
+@import url('https://fonts.googleapis.com/css2?family=VT323&family=Nunito:wght@600;700&display=swap');
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html {
+  font-size: 16px;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  background-color: var(--bg);
+  font-family: var(--font-ui);
+  font-size: var(--text-body-min);
+  color: #fff;
+  min-height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+/* Dyslexia-friendly font swap — activated by data-dyslexia="true" on <html> */
+html[data-dyslexia='true'] body,
+html[data-dyslexia='true'] button:not(.key--letter) {
+  font-family: var(--font-dyslexia);
+}
+
+/* Focus rings — visible, never suppressed */
+:focus-visible {
+  outline: 3px solid var(--shell-highlight);
+  outline-offset: 2px;
+}
+
+button {
+  cursor: pointer;
+  border: none;
+  background: none;
+  font-family: inherit;
+}
+
+/* Reduced-motion: disable all transitions / animations */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* In-app reduced-motion flag overrides OS setting */
+html[data-reduced-motion='true'] *,
+html[data-reduced-motion='true'] *::before,
+html[data-reduced-motion='true'] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}

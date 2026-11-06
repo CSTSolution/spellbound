@@ -1,0 +1,309 @@
+/**
+ * shell.css — Orange plastic toy shell and LCD strip styles.
+ */
+
+/* ── Background particles ──────────────────────────────────────────────── */
+.bg-particles {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  overflow: hidden;
+}
+
+.bg-particles__dot {
+  position: absolute;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: rgba(255, 140, 58, 0.25);
+  animation: float var(--float-dur, 8s) var(--float-delay, 0s) ease-in-out infinite alternate;
+}
+
+@keyframes float {
+  from { transform: translateY(0) translateX(0); }
+  to   { transform: translateY(-20px) translateX(10px); }
+}
+
+/* ── Toy shell wrapper ─────────────────────────────────────────────────── */
+.toy-screen {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-md);
+  padding: var(--space-md);
+  width: 100%;
+  max-width: 480px;
+}
+
+.toy-shell {
+  background: var(--shell-base);
+  border-radius: 1.5rem;
+  padding: var(--space-lg) var(--space-lg) var(--space-xl);
+  width: 100%;
+
+  /* Moulded plastic bevel effect */
+  box-shadow:
+    0 2px 0 var(--shell-highlight) inset,          /* top highlight */
+    0 -4px 0 var(--shell-shadow) inset,             /* bottom shadow edge */
+    4px 0 0 var(--shell-highlight) inset,           /* left highlight */
+    -4px 0 0 var(--shell-shadow) inset,             /* right shadow edge */
+    0 8px 24px rgba(0, 0, 0, 0.6),                  /* drop shadow */
+    0 2px 4px rgba(0, 0, 0, 0.4);
+
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+/* ── Settings row ──────────────────────────────────────────────────────── */
+.shell-settings {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-sm);
+}
+
+.shell-icon-btn {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--shell-shadow);
+  color: var(--key-face);
+  font-size: 1.2rem;
+  transition: background var(--t-key-press) ease-in-out;
+}
+
+.shell-icon-btn:hover,
+.shell-icon-btn:focus-visible {
+  background: var(--shell-highlight);
+  color: #000;
+}
+
+.shell-icon-btn[aria-pressed='true'] {
+  background: #1A0A2E;
+  color: var(--lcd-text);
+}
+
+/* ── LCD strip ─────────────────────────────────────────────────────────── */
+.lcd-strip {
+  background: var(--lcd-bg);
+  border-radius: 0.75rem;
+  padding: var(--space-md) var(--space-lg);
+  min-height: 110px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-sm);
+
+  /* Recessed bezel */
+  box-shadow:
+    0 2px 4px rgba(0, 0, 0, 0.8) inset,
+    0 0 0 2px #000;
+
+  /* Scanline texture overlay */
+  position: relative;
+  overflow: hidden;
+}
+
+.lcd-strip::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(255, 255, 255, 0.04) 0px,
+    rgba(255, 255, 255, 0.04) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+  pointer-events: none;
+  border-radius: inherit;
+}
+
+/* ── LCD text ──────────────────────────────────────────────────────────── */
+.lcd-text {
+  font-family: var(--font-lcd);
+  font-size: var(--text-lcd-min);
+  color: var(--lcd-text);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  text-align: center;
+  line-height: 1.2;
+  position: relative;
+  z-index: 1;
+}
+
+.lcd-text--dim {
+  color: var(--lcd-text-dim);
+  font-size: 1rem;
+}
+
+.lcd-text--flash {
+  animation: lcd-flash var(--t-flash) ease-out forwards;
+}
+
+@keyframes lcd-flash {
+  0%   { color: var(--lcd-flash-text); }
+  100% { color: var(--lcd-text); }
+}
+
+/* ── LCD shake (first miss) ───────────────────────────────────────────── */
+.lcd-attempt--shake {
+  animation: lcd-shake var(--t-shake) ease-in-out;
+}
+
+@keyframes lcd-shake {
+  0%   { transform: translateX(0); }
+  16%  { transform: translateX(-6px); }
+  33%  { transform: translateX(6px); }
+  50%  { transform: translateX(-4px); }
+  66%  { transform: translateX(4px); }
+  83%  { transform: translateX(-2px); }
+  100% { transform: translateX(0); }
+}
+
+/* ── Ghost animations ─────────────────────────────────────────────────── */
+.ghost--bounce {
+  animation: ghost-bounce var(--t-bounce) ease-in-out;
+}
+
+@keyframes ghost-bounce {
+  0%   { transform: translateY(0); }
+  20%  { transform: translateY(-8px); }
+  40%  { transform: translateY(0); }
+  60%  { transform: translateY(-5px); }
+  80%  { transform: translateY(0); }
+  90%  { transform: translateY(-2px); }
+  100% { transform: translateY(0); }
+}
+
+.ghost--wobble {
+  animation: ghost-wobble 300ms ease-in-out;
+}
+
+@keyframes ghost-wobble {
+  0%   { transform: rotate(0deg); }
+  25%  { transform: rotate(-5deg); }
+  50%  { transform: rotate(5deg); }
+  75%  { transform: rotate(-3deg); }
+  100% { transform: rotate(0deg); }
+}
+
+/* ── Replay button ────────────────────────────────────────────────────── */
+.replay-btn {
+  font-family: var(--font-ui);
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: var(--key-text);
+  background: var(--key-face);
+  border-radius: 2rem;
+  padding: var(--space-xs) var(--space-md);
+  min-height: 44px;
+  min-width: 44px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  box-shadow: 0 3px 0 var(--key-side);
+  transition: transform var(--t-key-press) ease-in-out,
+              box-shadow var(--t-key-press) ease-in-out;
+  align-self: center;
+}
+
+.replay-btn:hover {
+  background: var(--key-pressed-face);
+}
+
+.replay-btn:active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 var(--key-side);
+}
+
+.replay-btn[hidden] {
+  display: none;
+}
+
+/* ── Splash screen ────────────────────────────────────────────────────── */
+.splash {
+  position: fixed;
+  inset: 0;
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-lg);
+  z-index: 100;
+  cursor: pointer;
+  animation: splash-fade-in 0.4s ease-out;
+}
+
+@keyframes splash-fade-in {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+.splash__title {
+  font-family: var(--font-lcd);
+  font-size: clamp(2.5rem, 10vw, 4rem);
+  color: var(--lcd-text);
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  text-shadow: 0 0 20px var(--lcd-text);
+}
+
+.splash__ghost {
+  font-size: 4rem;
+}
+
+.splash__prompt {
+  font-family: var(--font-ui);
+  font-size: 1.1rem;
+  color: rgba(255, 255, 255, 0.7);
+  animation: pulse 2s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 0.6; }
+  50%       { opacity: 1; }
+}
+
+/* ── Mode selector ────────────────────────────────────────────────────── */
+.mode-selector {
+  display: flex;
+  gap: var(--space-sm);
+  justify-content: center;
+  width: 100%;
+}
+
+.mode-btn {
+  flex: 1;
+  font-family: var(--font-ui);
+  font-size: 0.9rem;
+  font-weight: 700;
+  padding: var(--space-sm) var(--space-md);
+  border-radius: 0.75rem;
+  min-height: 44px;
+  color: var(--key-text);
+  background: var(--key-face);
+  box-shadow: 0 3px 0 var(--key-side);
+  transition: background var(--t-key-press) ease-in-out,
+              transform var(--t-key-press) ease-in-out,
+              box-shadow var(--t-key-press) ease-in-out;
+}
+
+.mode-btn:hover {
+  background: var(--key-pressed-face);
+}
+
+.mode-btn[aria-pressed='true'] {
+  background: #1A0A2E;
+  color: var(--lcd-text);
+  box-shadow: 0 1px 0 #000;
+  transform: translateY(2px);
+}
