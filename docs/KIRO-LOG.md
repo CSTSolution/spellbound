@@ -31,3 +31,27 @@ How Kiro was used while building Spellbound. This feeds the submission write-up,
 - **First Kiro hook:** `.kiro/hooks/run-tests-on-ts-save.json` runs `npm test` after Kiro saves any `.ts` file under `shared/` or `web/src/`. It uses the documented v1 format with the `PostFileSave` trigger.
 - **Result on the first try:** type-check clean, **74 tests pass**.
 - The run took more than 10 minutes, the longest so far.
+
+## 2026-11-07: toy-core Phase 3 (task 10, built-in packs) and a custom agent
+- **Packs:** Kiro wrote five packs of 20 real words each:
+  - Level 1: CVC and sight words
+  - Level 2: blends and digraphs
+  - Level 3: vowel teams, -ing and -ed
+  - Level 4: commonly misspelt words and US/UK pairs like color/colour
+  - Halloween: kid-friendly only
+- **Where the code lives:** the packs are in `shared/packs/built-in.ts` so the server can reuse them, and `web/src/lib/packs.ts` re-exports them. A new `WordPack` type went into `shared/types`.
+- **New property tests, packs P1–P4:**
+  - every word survives `clean()` unchanged
+  - no duplicates within a pack
+  - every audio URL follows the rule
+  - every entry grades correct against itself and each of its alternatives
+  - result: **93 tests pass**
+- **Problem found:** headless runs edit files in "Supervised" mode. The default agent created new files, but it *printed* changes to existing files (`tasks.md`, `design.md`) instead of writing them, because an approval dialog can't be shown headless.
+- **Fix: a custom agent**, `.kiro/agents/spellbound-builder.json`, made with `kiro-cli agent create`, then edited:
+  - permission rules: read everywhere; write inside the repo; writes denied to `.git/`, `node_modules/` and any `.env`
+  - no shell commands at all
+  - a short prompt: work spec-first, and always write changes rather than print them
+  - re-run with `--agent spellbound-builder`: the spec edits were written
+- **Review fix:** "february" was swapped for "tomorrow", because month names are proper nouns, which product.md rules out.
+- **Follow-up:** design.md now says the web `wordAudioUrl()` duplicates the shared URL rule ("must stay in sync"). Next phase: import it from `shared/` instead.
+- From now on every run uses `--agent spellbound-builder`. Also try `--mode spec` for new specs.

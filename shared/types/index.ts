@@ -13,6 +13,31 @@ export type WordEntry = {
   audioUrl?: string;
 };
 
+/**
+ * A built-in or user-created word pack.
+ *
+ * Built-in packs are defined in `shared/packs/built-in.ts` and consumed by
+ * both the web frontend (via `web/src/lib/packs.ts`) and the server.
+ *
+ * REQ-10.1, REQ-10.2, REQ-10.3, REQ-10.4.
+ */
+export type WordPack = {
+  /**
+   * Stable machine identifier. Built-in pack IDs are:
+   * "level-1" | "level-2" | "level-3" | "level-4" | "halloween"
+   */
+  id: string;
+  /** Human-readable title shown in the UI (e.g. "Level 1 · Ages 6–7"). */
+  title: string;
+  /**
+   * Suggested age range for display purposes.
+   * e.g. { min: 6, max: 7 }
+   */
+  ageRange: { min: number; max: number };
+  /** The words in this pack. */
+  words: WordEntry[];
+};
+
 /** The result of grading one attempt. */
 export type GradeResult =
   | { outcome: 'correct'; normalised: string }

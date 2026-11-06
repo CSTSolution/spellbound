@@ -1,0 +1,53 @@
+{
+  "name": "spellbound-builder",
+  "description": "Builds Spellbound from the .kiro specs: reads and writes project files, never runs shell commands.",
+  "prompt": "You build Spellbound, a kids' spelling web app (Kiroween 2026, Resurrection). Work spec-first: when a request changes behaviour, update .kiro/specs/<spec>/requirements.md, design.md and tasks.md before code, and always WRITE file changes with your tools rather than printing them. Follow the steering docs. You cannot run shell commands; the human runs type-checks and tests and will send you any failures.",
+  "mcpServers": {},
+  "tools": [
+    "*"
+  ],
+  "toolAliases": {},
+  "allowedTools": [],
+  "resources": [
+    "file://AGENTS.md",
+    "file://README.md",
+    "skill://.kiro/skills/*/SKILL.md",
+    "file://.kiro/steering/**/*.md"
+  ],
+  "toolsSettings": {},
+  "includeMcpJson": true,
+  "model": null,
+  "permissions": {
+    "rules": [
+      {
+        "capability": "fs_read",
+        "match": [
+          "./**"
+        ],
+        "effect": "allow"
+      },
+      {
+        "capability": "fs_write",
+        "match": [
+          "./.git/**",
+          "./**/.env",
+          "./**/.env.*",
+          "./node_modules/**"
+        ],
+        "effect": "deny"
+      },
+      {
+        "capability": "fs_write",
+        "match": [
+          "./**"
+        ],
+        "effect": "allow"
+      }
+    ]
+  },
+  "kiroUpgrade": {
+    "revision": 2,
+    "fingerprint": "sha256:a491e259057c3401142cdb4355e2c5f8503003bce444a444fe1ffe204c5d33bd",
+    "source": "sha256:27a4e8c68106569d523f170e51902ab00468ebf2635d4ac481bfdbd6bc3923af"
+  }
+}

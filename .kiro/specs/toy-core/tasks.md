@@ -44,8 +44,8 @@ Each task is a small, shippable unit. Complete them in order; later tasks depend
 
 ## Phase 3 — Built-in word packs
 
-- [ ] **10. Define built-in pack data**
-  Create `web/src/lib/packs.ts` exporting `BUILT_IN_PACKS: WordPack[]` with at least 3 words per pack for: Level 1, Level 2, Level 3, Level 4, Halloween. Each entry includes `word`, optional `alternatives`, and `audioUrl` pointing to a pre-bundled file.
+- [x] **10. Define built-in pack data**
+  Created `shared/packs/built-in.ts` with the `WordPack` type, `packWordAudioUrl()` helper (formula: `/audio/words/<word>.mp3`), and 5 packs × 20 words: Level 1 (ages 6–7, CVC/sight words), Level 2 (ages 7–8, blends/digraphs), Level 3 (ages 8–9, vowel teams/inflections), Level 4 (ages 9–10, multi-syllable + British alternatives), Halloween (kid-friendly). Pack data lives in `shared/` so both `web/` and `server/` can import it without cross-boundary violations. Created `web/src/lib/packs.ts` as a thin re-export of `BUILT_IN_PACKS` for the frontend. Tests in `shared/packs/built-in.test.ts` cover properties P1–P4 (all words survive `clean()` unchanged; no within-pack duplicates; `audioUrl` matches the URL rule; every entry grades correct against itself and its alternatives).
   → Refs: REQ-10.1, REQ-10.2, REQ-10.3, REQ-10.4.
 
 ---
