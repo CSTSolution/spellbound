@@ -55,3 +55,20 @@ How Kiro was used while building Spellbound. This feeds the submission write-up,
 - **Review fix:** "february" was swapped for "tomorrow", because month names are proper nouns, which product.md rules out.
 - **Follow-up:** design.md now says the web `wordAudioUrl()` duplicates the shared URL rule ("must stay in sync"). Next phase: import it from `shared/` instead.
 - From now on every run uses `--agent spellbound-builder`. Also try `--mode spec` for new specs.
+
+## 2026-11-07: toy-core Phase 4 (tasks 11–12, round logic)
+- **Spec first:** Kiro replaced the 5-line state diagram in design.md with a full round state machine: events, effects, transitions, input rules, properties P1–P6 and the store interface. Only then did it write code.
+- **The round is a pure reducer:** `shared/logic/round.ts` has `roundReducer(state, event)`, which returns the new state plus effects. The effects are plain data: sound effect, speak word, spell letters, SRS result, timer. `web/src/store/round.ts` is a small observable store that runs those effects through injected handlers, so every game rule can be tested without a browser.
+- **Round properties P1–P6** (fast-check, over random event sequences):
+  - misses never exceed 2 and never go down
+  - input is frozen after a correct answer or a reveal
+  - the attempt always matches `^[a-z]{0,20}$`
+  - every finished round reports exactly one SRS result
+  - switching mode mid-round never changes the current round
+  - Backspace on empty does nothing
+- **Feedback loop 1:** 141/142 tests passed. One store test failed because it waited one microtask, but a rejected promise reaches `.catch` a tick later. I sent Kiro the failure, and it fixed both sides:
+  - the code now uses `.then(done, done)`, so a throw can't cause a second AUDIO_DONE
+  - the test now has a `flushPromises` helper and "exactly once" tests
+- **Feedback loop 2 (review):** pressing Enter on an empty attempt counted as a miss, so a child pressing Enter by accident lost a try. Kiro added **REQ-2.7** to requirements.md, then **round P7**, then the code fix.
+- Also fixed the earlier follow-up: the web `wordAudioUrl` now re-exports the shared rule instead of copying it.
+- **Result:** type-check clean, **147 tests pass**.

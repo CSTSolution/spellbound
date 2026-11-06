@@ -52,12 +52,35 @@ Each task is a small, shippable unit. Complete them in order; later tasks depend
 
 ## Phase 4 — Round state and grading integration
 
-- [ ] **11. Implement round store**
-  Create `web/src/store/round.ts` managing `RoundState`. Expose actions: `startRound(entry, mode)`, `appendLetter(letter)`, `deleteLetter()`, `submitAttempt()`. `submitAttempt` uses `grade()` from `shared/logic/grading.ts` and updates `phase` and `misses` accordingly.
-  → Refs: REQ-2.3, REQ-2.4, REQ-3.1–REQ-3.5, REQ-4.1, REQ-4.5.
+- [x] **11. Implement round reducer and store**
+  Create `shared/logic/round.ts` exporting `roundReducer(state, event) => { state, effects }`.
+  Events: `START {entry, mode}`, `AUDIO_DONE`, `LETTER {letter}`, `BACKSPACE`, `SUBMIT`,
+  `FEEDBACK_DONE`, `REVEAL_DONE`, `SET_MODE {mode}`.
+  Effects are plain data: `sfx`, `speakWord`, `spellLetters`, `srs`, `timer` — no I/O in the reducer.
+  Rules: letters A–Z only, stored lowercase, max 20 chars; LETTER/BACKSPACE/SUBMIT ignored outside
+  typing phase; BACKSPACE on empty → same state, no effects (REQ-2.6); first miss → feedback-miss,
+  miss sfx, attempt cleared, back to typing; second miss → reveal, reveal sfx, srs missed,
+  timer 2000 ms → REVEAL_DONE; correct → feedback-correct, correct sfx, srs correct,
+  timer 2000 ms → FEEDBACK_DONE; SET_MODE mid-round sets pendingMode, applied at next START (REQ-9.2);
+  START in spell mode emits speakWord, in say-it mode emits spellLetters (REQ-7.1, REQ-8.1).
+  Create `web/src/store/round.ts`: framework-free observable store (subscribe/getState/dispatch)
+  wrapping roundReducer; effect handlers injected at construction for testability.
+  Update `shared/types/index.ts` to add `idle` phase and `pendingMode` field to `RoundState`.
+  Fix `web/src/audio/word-manifest.ts` to re-export `packWordAudioUrl` from `shared/packs/built-in.ts`
+  as `wordAudioUrl` instead of duplicating the formula.
+  → Refs: REQ-2.3, REQ-2.4, REQ-2.6, REQ-3.1–REQ-3.5, REQ-4.1, REQ-4.5, REQ-7.1, REQ-8.1, REQ-9.2.
 
-- [ ] **12. Unit tests for round store**
-  Test `startRound`, `appendLetter`, `deleteLetter`, `submitAttempt` (correct path, first-miss path, two-miss reveal path). No DOM required.
+- [x] **12. Unit and property-based tests for round reducer and store**
+  Create `shared/logic/round.test.ts` with example tests for every path (correct, first-miss,
+  two-miss reveal, BACKSPACE on empty, SET_MODE mid-round, AUDIO_DONE transition) plus fast-check
+  properties P1–P6 from `design.md`:
+  P1 — misses never exceed 2 and never decrease within a round;
+  P2 — after correct or reveal, LETTER/BACKSPACE/SUBMIT change nothing until next START;
+  P3 — attempt always matches `/^[a-z]{0,20}$/`;
+  P4 — every finished round emits exactly one srs effect;
+  P5 — SET_MODE during a round never changes the current round mode;
+  P6 — BACKSPACE on empty attempt returns same state and no effects.
+  Create `web/src/store/round.test.ts` verifying the store runs effects through injected fakes.
 
 ---
 

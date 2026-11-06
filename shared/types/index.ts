@@ -64,19 +64,37 @@ export type SrsCard = {
 
 /** The state of a single round (one word attempt). Managed by the frontend store. */
 export type RoundState = {
-  /** The word being spelled this round. */
-  target: WordEntry;
-  /** What the child has typed so far. */
-  attempt: string;
-  /** Number of wrong submissions this round. Range: 0 | 1 | 2. */
-  misses: 0 | 1 | 2;
-  /** Current phase in the round state machine. */
+  /**
+   * Current phase in the round state machine.
+   *
+   * - `idle`            — no active round; waiting for START.
+   * - `listening`       — audio is playing; input is blocked.
+   * - `typing`          — child is typing; input is accepted.
+   * - `feedback-correct`— correct answer confirmed; brief celebration before next START.
+   * - `feedback-miss`   — first wrong attempt; brief pause before returning to typing.
+   * - `reveal`          — two misses; word is shown; pausing before next START.
+   */
   phase:
+    | 'idle'
     | 'listening'
     | 'typing'
     | 'feedback-correct'
     | 'feedback-miss'
     | 'reveal';
-  /** Active game mode. */
+  /**
+   * The word being spelled this round.
+   * Only meaningful when phase !== 'idle'.
+   */
+  target: WordEntry | null;
+  /** What the child has typed so far. Always matches /^[a-z]{0,20}$/. */
+  attempt: string;
+  /** Number of wrong submissions this round. Range: 0 | 1 | 2. */
+  misses: 0 | 1 | 2;
+  /** Active game mode for the current round. */
   mode: 'spell' | 'say-it';
+  /**
+   * Mode queued by SET_MODE while a round is in progress.
+   * Applied at the next START. null means no pending change (REQ-9.2).
+   */
+  pendingMode: 'spell' | 'say-it' | null;
 };

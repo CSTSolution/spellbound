@@ -27,11 +27,12 @@ type SrsCard = {
 
 // Round state (frontend store)
 type RoundState = {
-  target: WordEntry;
-  attempt: string;
-  misses: number;         // 0 | 1 | 2
-  phase: 'listening' | 'typing' | 'feedback-correct' | 'feedback-miss' | 'reveal';
+  phase: 'idle' | 'listening' | 'typing' | 'feedback-correct' | 'feedback-miss' | 'reveal';
+  target: WordEntry | null;  // null when idle
+  attempt: string;           // always /^[a-z]{0,20}$/
+  misses: 0 | 1 | 2;
   mode: 'spell' | 'say-it';
+  pendingMode: 'spell' | 'say-it' | null; // queued by SET_MODE mid-round (REQ-9.2)
 };
 ```
 
@@ -125,15 +126,89 @@ ToyScreen
 
 ## Round state machine
 
-```
-IDLE ──[start round]──► LISTENING
-LISTENING ──[audio done / quiet mode]──► TYPING
-TYPING ──[correct]──► FEEDBACK_CORRECT ──[2 s]──► IDLE (next word)
-TYPING ──[miss, misses < 2]──► FEEDBACK_MISS ──[clear]──► TYPING
-TYPING ──[miss, misses === 2]──► REVEAL ──[2 s]──► IDLE (next word)
+### Reducer: `shared/logic/round.ts`
+
+The round logic lives in a **pure reducer** — no timers, no audio, no I/O:
+
+```ts
+roundReducer(state: RoundState, event: RoundEvent): { state: RoundState; effects: RoundEffect[] }
 ```
 
-Transitions triggered by: audio end event, grader result, timers.
+#### Events
+
+| Event | Payload | When fired |
+|-------|---------|-----------|
+| `START` | `{ entry: WordEntry; mode }` | Host starts a new round |
+| `AUDIO_DONE` | — | Audio engine signals playback complete |
+| `LETTER` | `{ letter: string }` | A–Z key pressed |
+| `BACKSPACE` | — | Backspace key pressed |
+| `SUBMIT` | — | Enter/Submit pressed |
+| `FEEDBACK_DONE` | — | Timer fired after correct/miss feedback |
+| `REVEAL_DONE` | — | Timer fired after reveal pause |
+| `SET_MODE` | `{ mode }` | Mode toggle pressed |
+
+#### Effects (plain data)
+
+```ts
+type RoundEffect =
+  | { type: 'sfx'; name: 'key-click' | 'correct' | 'miss' | 'reveal' }
+  | { type: 'speakWord'; word: string }
+  | { type: 'spellLetters'; word: string }
+  | { type: 'srs'; word: string; outcome: 'correct' | 'missed' }
+  | { type: 'timer'; ms: number; event: RoundEvent };
+```
+
+#### State machine transitions
+
+```
+idle ──[START]──► listening  (emit speakWord or spellLetters)
+listening ──[AUDIO_DONE]──► typing
+typing ──[SUBMIT, correct]──► feedback-correct
+  effects: sfx:correct, srs:correct, timer 2000→FEEDBACK_DONE
+typing ──[SUBMIT, miss 1]──► feedback-miss
+  effects: sfx:miss, timer 200→FEEDBACK_DONE
+feedback-miss ──[FEEDBACK_DONE]──► typing  (attempt cleared; misses stays 1)
+typing ──[SUBMIT, miss 2]──► reveal
+  effects: sfx:reveal, srs:missed, timer 2000→REVEAL_DONE
+feedback-correct ──[FEEDBACK_DONE]──► idle
+reveal ──[REVEAL_DONE]──► idle
+```
+
+#### Input rules
+
+- `LETTER`/`BACKSPACE`/`SUBMIT` are ignored outside `typing` phase.
+- Letters are validated A–Z only; stored lowercase; max 20 chars.
+- `BACKSPACE` on empty attempt: same state returned, **no effects** (REQ-2.6).
+- `SUBMIT` on empty attempt: same state returned, **no effects** (REQ-2.7).
+- `SET_MODE` mid-round: sets `pendingMode`; current mode unchanged (REQ-9.2).
+- `START` applies `pendingMode` if set, then resets it to `null`.
+- `START` in `spell` mode emits `speakWord`; in `say-it` mode emits `spellLetters` (REQ-7.1, REQ-8.1).
+
+### Property-based test specification (fast-check) — round reducer
+
+| # | Property | What it checks |
+|---|----------|---------------|
+| P1 | Misses never exceed 2 and never decrease within a round | Arbitrary event sequences from START |
+| P2 | After correct or reveal, LETTER/BACKSPACE/SUBMIT change nothing until next START | Run to terminal state then send input events |
+| P3 | `attempt` always matches `/^[a-z]{0,20}$/` | Arbitrary event sequences |
+| P4 | Every finished round emits exactly one `srs` effect total | Arbitrary sequences that reach `idle` after START |
+| P5 | `SET_MODE` during a round never changes the current round `mode` | Send SET_MODE between START and SUBMIT |
+| P6 | `BACKSPACE` on an empty attempt returns the same state and no effects | Fixed state with `attempt: ''` |
+| P7 | `SUBMIT` on an empty attempt returns the same state and no effects | Fixed typing state with `attempt: ''` |
+
+### Store: `web/src/store/round.ts`
+
+A tiny framework-free observable store wrapping `roundReducer`:
+
+```ts
+interface RoundStore {
+  getState(): RoundState;
+  dispatch(event: RoundEvent): void;
+  subscribe(listener: () => void): () => void; // returns unsubscribe fn
+}
+```
+
+Effect handlers (audio engine, SRS recorder, scheduler) are injected at construction time so the store is testable with fakes.
 
 ---
 
@@ -158,7 +233,7 @@ TTS audio for words and individual letters is served as MP3s:
 
 - Words: `web/public/audio/words/<word>.mp3` (pre-voiced by the TTS server).
 - Letters: `web/public/audio/letters/<letter>.mp3` (pre-voiced, A–Z).
-- `web/src/audio/word-manifest.ts` exports `wordAudioUrl(word: string): string` — maps a word to its MP3 path. The real MP3s are generated by the TTS server and dropped into `web/public/audio/words/`; a `README.md` there explains the naming convention.
+- `web/src/audio/word-manifest.ts` re-exports `packWordAudioUrl` from `shared/packs/built-in.ts` as `wordAudioUrl(word: string): string`. This is the single source of truth for the URL formula. The real MP3s are generated by the TTS server and dropped into `web/public/audio/words/`; a `README.md` there explains the naming convention.
 
 ### AudioEngine API (`web/src/audio/engine.ts`)
 
@@ -227,7 +302,7 @@ Every built-in `WordEntry` carries a pre-computed `audioUrl` generated by `packW
 
 Example: `packWordAudioUrl('Castle')` → `/audio/words/castle.mp3`
 
-`web/src/audio/word-manifest.ts` exports an identical `wordAudioUrl()` so the frontend never needs to import from `shared/packs/`. Both functions must stay in sync.
+`web/src/audio/word-manifest.ts` re-exports `packWordAudioUrl` from `shared/packs/built-in.ts` as `wordAudioUrl`, so the URL formula has a single source of truth. The frontend never imports from `shared/packs/` directly for type reasons, but the underlying function is shared.
 
 ### Built-in packs
 

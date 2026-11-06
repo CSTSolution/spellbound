@@ -30,6 +30,8 @@ The toy-core spec covers the single-screen toy experience: word playback, keypad
 
 **REQ-2.6** WHEN the attempt display is empty and Backspace is pressed, the system SHALL do nothing (no error, no sound).
 
+**REQ-2.7** WHEN the attempt display is empty and the Submit (Enter) key is pressed, the system SHALL do nothing (no grading, no miss recorded, no sound, no state change).
+
 ---
 
 ## REQ-3 Grading and normalisation
