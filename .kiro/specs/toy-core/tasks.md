@@ -6,27 +6,27 @@ Each task is a small, shippable unit. Complete them in order; later tasks depend
 
 ## Phase 1 — Shared logic
 
-- [ ] **1. Define shared types**
+- [x] **1. Define shared types**
   Create `shared/types/index.ts` with `WordEntry`, `GradeResult`, `SrsCard`, and `RoundState` as specified in `design.md`.
 
-- [ ] **2. Implement `grading.ts`**
+- [x] **2. Implement `grading.ts`**
   Create `shared/logic/grading.ts` with `normalise(s: string): string` and `grade(attempt: string, entry: WordEntry): GradeResult`.
   → Refs: REQ-3.1, REQ-3.2, REQ-3.3, REQ-3.4, REQ-3.5.
 
-- [ ] **3. Property-based tests for `grading.ts`**
+- [x] **3. Property-based tests for `grading.ts`**
   Create `shared/logic/grading.test.ts` using Vitest + fast-check. Implement all 6 properties (P1–P6) from `design.md`.
 
-- [ ] **4. Implement `word-clean.ts`**
+- [x] **4. Implement `word-clean.ts`**
   Create `shared/logic/word-clean.ts` with `clean(words: string[]): string[]`.
   → Refs: REQ-10.4 (word entries may have alternatives; clean handles raw strings from OCR).
 
-- [ ] **5. Property-based tests for `word-clean.ts`**
+- [x] **5. Property-based tests for `word-clean.ts`**
   Create `shared/logic/word-clean.test.ts`. Implement all 5 properties (P1–P5) from `design.md`.
 
-- [ ] **6. Implement `srs.ts`**
+- [x] **6. Implement `srs.ts`**
   Create `shared/logic/srs.ts` with `scheduleCorrect(card: SrsCard, now: number): SrsCard` and `scheduleIncorrect(card: SrsCard, now: number): SrsCard`.
 
-- [ ] **7. Property-based tests for `srs.ts`**
+- [x] **7. Property-based tests for `srs.ts`**
   Create `shared/logic/srs.test.ts`. Implement all 5 properties (P1–P5) from `design.md`.
 
 ---

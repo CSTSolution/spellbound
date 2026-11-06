@@ -13,3 +13,13 @@ How Kiro was used while building Spellbound. This feeds the submission write-up,
     - a design with correctness properties for property-based tests (grading P1–P6, word cleaning P1–P5, spaced repetition P1–P5)
     - 30 tasks in 9 phases
 - **Review notes:** the trademark rule and the AI-guard rules landed as hard rules in steering. Tools were limited to file read and write for this run, so Kiro couldn't run shell commands.
+
+## 2026-11-06: toy-core Phase 1 (tasks 1–7)
+- **One headless run, file tools only.** Kiro wrote:
+  - `shared/types`
+  - `shared/logic/grading.ts`, `word-clean.ts` and `srs.ts` (a simplified SM-2 spaced-repetition scheme)
+  - the test files for all three
+  - tooling: package.json, tsconfig (strict, NodeNext), vitest config, .gitignore
+  - ticks for tasks 1–7 in `tasks.md`
+- **Result on the first try:** `tsc --noEmit` is clean, and **50 tests pass** (Vitest + fast-check). Every design.md property P1–P6 and P1–P5 has its own named test, plus example tests: colour/color, accents, OCR noise, ease limits, no mutation.
+- **Where the spec helped:** while writing word-clean, Kiro found that property P4 needed a rule the algorithm didn't state ("must contain a letter", so a lone `-` isn't a word). It added the rule and explained why. Writing the properties first caught a hole in the spec before any UI existed.
