@@ -23,3 +23,11 @@ How Kiro was used while building Spellbound. This feeds the submission write-up,
   - ticks for tasks 1–7 in `tasks.md`
 - **Result on the first try:** `tsc --noEmit` is clean, and **50 tests pass** (Vitest + fast-check). Every design.md property P1–P6 and P1–P5 has its own named test, plus example tests: colour/color, accents, OCR noise, ease limits, no mutation.
 - **Where the spec helped:** while writing word-clean, Kiro found that property P4 needed a rule the algorithm didn't state ("must contain a letter", so a lone `-` isn't a word). It added the rule and explained why. Writing the properties first caught a hole in the spec before any UI existed.
+
+## 2026-11-06: toy-core Phase 2 (tasks 8–9, audio)
+- **Spec first:** Kiro rewrote the "Audio architecture" section of design.md and tasks 8–9 before writing any code. The change: sound effects are now synthesised with Web Audio (square-wave click, rising chime, falling "oooh", sparkly reveal) instead of binary MP3 stubs. This suits a 1970s toy and needs no audio files.
+- **Code:** `web/src/audio/engine.ts` (AudioEngine with an injected AudioContext so it can be tested in Node, a lazy singleton, resume on first gesture, missing audio never throws), `sfx.ts` (the sound recipes) and `word-manifest.ts`.
+- **New property:** audio P1. In quiet mode, for any sequence of calls, no sound effect plays and every word or letter call still plays (200 fast-check runs against a fake AudioContext).
+- **First Kiro hook:** `.kiro/hooks/run-tests-on-ts-save.json` runs `npm test` after Kiro saves any `.ts` file under `shared/` or `web/src/`. It uses the documented v1 format with the `PostFileSave` trigger.
+- **Result on the first try:** type-check clean, **74 tests pass**.
+- The run took more than 10 minutes, the longest so far.

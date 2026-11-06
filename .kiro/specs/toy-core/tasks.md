@@ -33,12 +33,12 @@ Each task is a small, shippable unit. Complete them in order; later tasks depend
 
 ## Phase 2 — Audio engine
 
-- [ ] **8. Implement `AudioEngine`**
-  Create `web/src/audio/engine.ts` with `play(name: string): void`, `setQuiet(on: boolean): void`, and `preload(manifest: Record<string, string>): Promise<void>`. Uses Web Audio API; no `<audio>` tags for sound effects.
+- [x] **8. Implement `AudioEngine`**
+  Create `web/src/audio/sfx.ts` with synthesised SFX recipes (Web Audio API oscillators + gain envelopes; no binary assets). Create `web/src/audio/engine.ts` with constructor-injected `AudioContext` factory for testability; API: `play(name)`, `playWord(word)`, `playLetter(letter)`, `setQuiet(on)`, `preload(manifest)`, optional `onError` callback. Export `getDefaultEngine()` lazy singleton for the app. Quiet mode suppresses SFX only; word/letter TTS always plays (REQ-2.5, REQ-5.1). Missing or failed audio resolves quietly — never throws.
   → Refs: REQ-2.1, REQ-2.5, REQ-5.1, REQ-6.1.
 
-- [ ] **9. Add placeholder audio assets**
-  Add stub MP3/OGG files (silent or 1-frame) for `key-click`, `correct`, `miss`, `reveal` under `web/public/audio/sfx/`. Add at least one word audio file for testing (`web/public/audio/words/cat.mp3`).
+- [x] **9. Add word-audio manifest and placeholder README; write engine tests**
+  Create `web/src/audio/word-manifest.ts` exporting `wordAudioUrl(word)` and `letterAudioUrl(letter)` helpers. Add `web/public/audio/words/README.md` explaining the TTS server naming convention. Write `web/src/audio/engine.test.ts` with a fake `AudioContext`; include example tests for each SFX, missing-word audio, and fast-check property Audio P1 (quiet mode: no SFX, word/letter calls complete) from `design.md`.
 
 ---
 

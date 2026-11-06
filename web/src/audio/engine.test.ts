@@ -1,0 +1,437 @@
+/**
+ * engine.test.ts — Unit tests for AudioEngine.
+ *
+ * All tests use a fake AudioContext injected through the constructor.
+ * No real browser APIs, no network calls, no file I/O.
+ *
+ * Test groups:
+ *  1. SFX — each recipe fires when play() is called (not in quiet mode)
+ *  2. playWord — happy path (fetch → decode → buffer source start)
+ *  3. playLetter — happy path
+ *  4. Missing / failed audio — resolves quietly; calls onError
+ *  5. preload — happy and error paths
+ *  6. setQuiet / isQuiet — state and TTS bypass
+ *  7. Audio P1 — fast-check property: quiet mode invariants
+ */
+
+import { describe, it, expect } from 'vitest';
+import * as fc from 'fast-check';
+import { AudioEngine } from './engine.js';
+import type { AudioBufferLike, AudioBufferSourceNodeLike, FullAudioContextLike } from './engine.js';
+import type { SfxName } from './sfx.js';
+
+// ---------------------------------------------------------------------------
+// Fake AudioParam — satisfies the methods sfx.ts actually calls
+// ---------------------------------------------------------------------------
+function makeFakeAudioParam(): AudioParam {
+  const param = {
+    value: 0,
+    automationRate: 'a-rate' as AutomationRate,
+    defaultValue: 0,
+    maxValue: 3.4e38,
+    minValue: -3.4e38,
+    setValueAtTime(_v: number, _t: number) { return param; },
+    linearRampToValueAtTime(_v: number, _t: number) { return param; },
+    exponentialRampToValueAtTime(_v: number, _t: number) { return param; },
+    setTargetAtTime(_t: number, _s: number, _c: number) { return param; },
+    setValueCurveAtTime(_vs: Iterable<number>, _s: number, _d: number) { return param; },
+    cancelScheduledValues(_s: number) { return param; },
+    cancelAndHoldAtTime(_s: number) { return param; },
+  };
+  return param as unknown as AudioParam;
+}
+
+// ---------------------------------------------------------------------------
+// Fake AudioContext
+// ---------------------------------------------------------------------------
+
+/** Counters captured by a single fake context instance. */
+interface FakeCtxRecording {
+  gainNodesCreated: number;
+  sourcesStarted: number;
+  resumed: boolean;
+}
+
+/**
+ * Build a minimal fake FullAudioContextLike.
+ *
+ * @param shouldDecodeSucceed  When false, decodeAudioData rejects (simulates
+ *                             a missing / undecodable file).
+ */
+function makeFakeCtx(shouldDecodeSucceed = true): {
+  ctx: FullAudioContextLike;
+  rec: FakeCtxRecording;
+} {
+  const rec: FakeCtxRecording = {
+    gainNodesCreated: 0,
+    sourcesStarted: 0,
+    resumed: false,
+  };
+
+  const destination = {} as AudioDestinationNode;
+  const fakeBuffer: AudioBufferLike = { duration: 0.5 };
+
+  /** Minimal AudioNode stub re-used by both osc and gain fakes. */
+  function makeNodeBase() {
+    return {
+      context: {} as BaseAudioContext,
+      numberOfInputs: 1,
+      numberOfOutputs: 1,
+      channelCount: 1,
+      channelCountMode: 'max' as ChannelCountMode,
+      channelInterpretation: 'speakers' as ChannelInterpretation,
+      connect() { return {} as AudioNode; },
+      disconnect() {},
+      addEventListener() {},
+      removeEventListener() {},
+      dispatchEvent() { return false; },
+    };
+  }
+
+  const ctx: FullAudioContextLike = {
+    currentTime: 0,
+    state: 'running' as AudioContextState,
+    destination,
+
+    async resume(): Promise<void> {
+      rec.resumed = true;
+    },
+
+    createOscillator(): OscillatorNode {
+      return {
+        ...makeNodeBase(),
+        type: 'sine' as OscillatorType,
+        frequency: makeFakeAudioParam(),
+        detune: makeFakeAudioParam(),
+        onended: null,
+        start() {},
+        stop() {},
+      } as unknown as OscillatorNode;
+    },
+
+    createGain(): GainNode {
+      rec.gainNodesCreated++;
+      return {
+        ...makeNodeBase(),
+        gain: makeFakeAudioParam(),
+      } as unknown as GainNode;
+    },
+
+    async decodeAudioData(_buf: ArrayBuffer): Promise<AudioBuffer> {
+      if (!shouldDecodeSucceed) {
+        throw new Error('Fake decode failure');
+      }
+      return fakeBuffer as unknown as AudioBuffer;
+    },
+
+    createBufferSource(): AudioBufferSourceNodeLike {
+      const source: AudioBufferSourceNodeLike = {
+        buffer: null,
+        connect(_dest: AudioDestinationNode) {},
+        start(_when?: number) {
+          rec.sourcesStarted++;
+        },
+      };
+      return source;
+    },
+  };
+
+  return { ctx, rec };
+}
+
+/** Always-succeeds fake fetch. */
+const fakeFetch = async (_url: string): Promise<ArrayBuffer> => new ArrayBuffer(0);
+
+/** Always-fails fake fetch (simulates 404 / network error). */
+const failingFetch = async (url: string): Promise<ArrayBuffer> => {
+  throw new Error(`Fake 404: ${url}`);
+};
+
+// ---------------------------------------------------------------------------
+// 1. SFX tests
+// ---------------------------------------------------------------------------
+
+describe('AudioEngine — SFX', () => {
+  const sfxNames: SfxName[] = ['key-click', 'correct', 'miss', 'reveal'];
+
+  for (const name of sfxNames) {
+    it(`play('${name}') creates at least one gain node in the AudioContext`, () => {
+      const { ctx, rec } = makeFakeCtx();
+      const engine = new AudioEngine(() => ctx, fakeFetch);
+
+      engine.play(name);
+
+      expect(rec.gainNodesCreated).toBeGreaterThanOrEqual(1);
+    });
+
+    it(`play('${name}') creates NO gain nodes when quiet mode is on`, () => {
+      const { ctx, rec } = makeFakeCtx();
+      const engine = new AudioEngine(() => ctx, fakeFetch);
+      engine.setQuiet(true);
+
+      engine.play(name);
+
+      expect(rec.gainNodesCreated).toBe(0);
+    });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 2. playWord — happy path
+// ---------------------------------------------------------------------------
+
+describe('AudioEngine — playWord', () => {
+  it('starts exactly one buffer source per playWord call', async () => {
+    const { ctx, rec } = makeFakeCtx();
+    const engine = new AudioEngine(() => ctx, fakeFetch);
+
+    await engine.playWord('cat');
+
+    expect(rec.sourcesStarted).toBe(1);
+  });
+
+  it('requests the correct URL: /audio/words/<lowercase-word>.mp3', async () => {
+    const fetched: string[] = [];
+    const trackingFetch = async (url: string): Promise<ArrayBuffer> => {
+      fetched.push(url);
+      return new ArrayBuffer(0);
+    };
+    const { ctx } = makeFakeCtx();
+    const engine = new AudioEngine(() => ctx, trackingFetch);
+
+    await engine.playWord('Halloween');
+
+    expect(fetched).toContain('/audio/words/halloween.mp3');
+  });
+
+  it('caches the decoded buffer — fetch is called only once per word', async () => {
+    let fetchCount = 0;
+    const countingFetch = async (_url: string): Promise<ArrayBuffer> => {
+      fetchCount++;
+      return new ArrayBuffer(0);
+    };
+    const { ctx } = makeFakeCtx();
+    const engine = new AudioEngine(() => ctx, countingFetch);
+
+    await engine.playWord('cat');
+    await engine.playWord('cat');
+
+    expect(fetchCount).toBe(1);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 3. playLetter — happy path
+// ---------------------------------------------------------------------------
+
+describe('AudioEngine — playLetter', () => {
+  it('starts exactly one buffer source per playLetter call', async () => {
+    const { ctx, rec } = makeFakeCtx();
+    const engine = new AudioEngine(() => ctx, fakeFetch);
+
+    await engine.playLetter('A');
+
+    expect(rec.sourcesStarted).toBe(1);
+  });
+
+  it('requests the correct URL: /audio/letters/<lowercase-letter>.mp3', async () => {
+    const fetched: string[] = [];
+    const trackingFetch = async (url: string): Promise<ArrayBuffer> => {
+      fetched.push(url);
+      return new ArrayBuffer(0);
+    };
+    const { ctx } = makeFakeCtx();
+    const engine = new AudioEngine(() => ctx, trackingFetch);
+
+    await engine.playLetter('Z');
+
+    expect(fetched).toContain('/audio/letters/z.mp3');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 4. Missing / failed audio — never throws, calls onError
+// ---------------------------------------------------------------------------
+
+describe('AudioEngine — missing / failed audio', () => {
+  it('playWord resolves without throwing when fetch fails', async () => {
+    const { ctx } = makeFakeCtx();
+    const engine = new AudioEngine(() => ctx, failingFetch);
+
+    await expect(engine.playWord('ghost')).resolves.toBeUndefined();
+  });
+
+  it('playWord resolves without throwing when decodeAudioData fails', async () => {
+    const { ctx } = makeFakeCtx(false);
+    const engine = new AudioEngine(() => ctx, fakeFetch);
+
+    await expect(engine.playWord('ghost')).resolves.toBeUndefined();
+  });
+
+  it('playWord calls onError with the thrown error when fetch fails', async () => {
+    const errors: unknown[] = [];
+    const { ctx } = makeFakeCtx();
+    const engine = new AudioEngine(() => ctx, failingFetch);
+    engine.onError = (err) => { errors.push(err); };
+
+    await engine.playWord('ghost');
+
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toBeInstanceOf(Error);
+  });
+
+  it('playLetter resolves without throwing when fetch fails', async () => {
+    const { ctx } = makeFakeCtx();
+    const engine = new AudioEngine(() => ctx, failingFetch);
+
+    await expect(engine.playLetter('x')).resolves.toBeUndefined();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 5. preload
+// ---------------------------------------------------------------------------
+
+describe('AudioEngine — preload', () => {
+  it('resolves when all URLs decode successfully', async () => {
+    const { ctx } = makeFakeCtx();
+    const engine = new AudioEngine(() => ctx, fakeFetch);
+
+    await expect(
+      engine.preload({ cat: '/audio/words/cat.mp3', dog: '/audio/words/dog.mp3' }),
+    ).resolves.toBeUndefined();
+  });
+
+  it('resolves (not rejects) when URLs fail; reports errors via onError', async () => {
+    const errors: unknown[] = [];
+    const { ctx } = makeFakeCtx();
+    const engine = new AudioEngine(() => ctx, failingFetch);
+    engine.onError = (err) => { errors.push(err); };
+
+    await expect(
+      engine.preload({ cat: '/audio/words/cat.mp3' }),
+    ).resolves.toBeUndefined();
+
+    expect(errors).toHaveLength(1);
+  });
+
+  it('an empty manifest resolves immediately', async () => {
+    const { ctx } = makeFakeCtx();
+    const engine = new AudioEngine(() => ctx, fakeFetch);
+
+    await expect(engine.preload({})).resolves.toBeUndefined();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 6. setQuiet / isQuiet
+// ---------------------------------------------------------------------------
+
+describe('AudioEngine — quiet mode', () => {
+  it('isQuiet reflects setQuiet calls', () => {
+    const { ctx } = makeFakeCtx();
+    const engine = new AudioEngine(() => ctx, fakeFetch);
+
+    expect(engine.isQuiet).toBe(false);
+    engine.setQuiet(true);
+    expect(engine.isQuiet).toBe(true);
+    engine.setQuiet(false);
+    expect(engine.isQuiet).toBe(false);
+  });
+
+  it('playWord still plays in quiet mode — TTS is never suppressed (REQ-5.1)', async () => {
+    const { ctx, rec } = makeFakeCtx();
+    const engine = new AudioEngine(() => ctx, fakeFetch);
+    engine.setQuiet(true);
+
+    await engine.playWord('cat');
+
+    expect(rec.sourcesStarted).toBe(1);
+  });
+
+  it('playLetter still plays in quiet mode', async () => {
+    const { ctx, rec } = makeFakeCtx();
+    const engine = new AudioEngine(() => ctx, fakeFetch);
+    engine.setQuiet(true);
+
+    await engine.playLetter('c');
+
+    expect(rec.sourcesStarted).toBe(1);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 7. Property-based test — Audio P1 (design.md § Audio architecture)
+//
+// "In quiet mode, for any sequence of play / playWord / playLetter calls,
+//  no SFX reaches the output and every word/letter call completes without
+//  throwing."
+// ---------------------------------------------------------------------------
+
+type CallDesc =
+  | { kind: 'sfx'; name: SfxName }
+  | { kind: 'word'; word: string }
+  | { kind: 'letter'; letter: string };
+
+const sfxNameArb: fc.Arbitrary<SfxName> = fc.constantFrom(
+  'key-click',
+  'correct',
+  'miss',
+  'reveal',
+);
+
+// Lowercase alpha strings only — keeps the generated words simple.
+const wordArb = fc.stringMatching(/^[a-z]{1,10}$/);
+
+const letterArb: fc.Arbitrary<string> = fc.constantFrom(
+  'a','b','c','d','e','f','g','h','i','j','k','l','m',
+  'n','o','p','q','r','s','t','u','v','w','x','y','z',
+);
+
+const callDescArb: fc.Arbitrary<CallDesc> = fc.oneof(
+  sfxNameArb.map((name): CallDesc => ({ kind: 'sfx', name })),
+  wordArb.map((word): CallDesc => ({ kind: 'word', word })),
+  letterArb.map((letter): CallDesc => ({ kind: 'letter', letter })),
+);
+
+describe('Audio P1 — quiet mode invariants (fast-check)', () => {
+  it(
+    'P1: quiet mode — no SFX fires; all word/letter calls resolve without throwing',
+    async () => {
+      await fc.assert(
+        fc.asyncProperty(
+          fc.array(callDescArb, { minLength: 0, maxLength: 30 }),
+          async (calls) => {
+            const { ctx, rec } = makeFakeCtx();
+            const engine = new AudioEngine(() => ctx, fakeFetch);
+            engine.setQuiet(true);
+
+            for (const call of calls) {
+              if (call.kind === 'sfx') {
+                engine.play(call.name);
+              } else if (call.kind === 'word') {
+                // Must resolve, never throw.
+                await engine.playWord(call.word);
+              } else {
+                // Must resolve, never throw.
+                await engine.playLetter(call.letter);
+              }
+            }
+
+            const ttsCount = calls.filter(
+              (c) => c.kind === 'word' || c.kind === 'letter',
+            ).length;
+
+            // Invariant 1: no SFX gain nodes created — quiet mode blocked all
+            // recipes before they touched the context.
+            expect(rec.gainNodesCreated).toBe(0);
+
+            // Invariant 2: every word/letter call started exactly one buffer source.
+            expect(rec.sourcesStarted).toBe(ttsCount);
+          },
+        ),
+        { numRuns: 200 },
+      );
+    },
+  );
+});
