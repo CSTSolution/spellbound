@@ -3,8 +3,11 @@
  *
  * Layout: each .keypad__row is a CSS Grid with N equal 1fr columns.
  * Keypad.ts writes --row-cols on every row element so this file does not
- * need to know QWERTY row lengths.  Keys fill their grid cell and scale
- * fluidly from 320 px upward with no horizontal overflow.
+ * need to know row lengths.  Keys fill their grid cell and scale fluidly
+ * from 320 px upward with no horizontal overflow.
+ *
+ * Alphabetical A–Z layout (7 keys/row max) ensures every key is ≥44 px
+ * wide at the 320 px minimum viewport (320 / 7 ≈ 45.7 px per column).
  *
  * Touch targets: min-height 44 px (WCAG AA) on all viewports;
  * raised to 48 px (design.md keypad rule) on viewports ≥ 480 px.
@@ -22,8 +25,8 @@
 /* ── Row: fluid equal-width grid ──────────────────────────────────────── */
 .keypad__row {
   display: grid;
-  /* --row-cols is set inline by Keypad.ts (e.g. 10, 9, 7, 2) */
-  grid-template-columns: repeat(var(--row-cols, 10), 1fr);
+  /* --row-cols is set inline by Keypad.ts (e.g. 7, 5, 2) */
+  grid-template-columns: repeat(var(--row-cols, 7), 1fr);
   gap: clamp(2px, 0.5vw, var(--space-xs));
   width: 100%;
   justify-items: stretch;
@@ -86,4 +89,22 @@
 /* Width comes from the 1fr grid; .key--wide only adjusts icon font size */
 .key--wide {
   font-size: clamp(0.7rem, 2vw, 0.875rem);
+}
+
+/* ── Narrow-viewport gap reduction (≤ 420 px) ───────────────────────────
+ *
+ * At 320 px and 375 px the default clamp(2px, 0.5vw, 4px) gap eats into
+ * the already-tight key width.  Pinning to a fixed 4 px removes the vw
+ * component and gives the keys the maximum possible width within the shell.
+ *
+ * The key height (min-height: 44 px / 48 px) is not changed.
+ * ─────────────────────────────────────────────────────────────────────── */
+@media (max-width: 420px) {
+  .keypad {
+    gap: 4px;
+  }
+
+  .keypad__row {
+    gap: 4px;
+  }
 }

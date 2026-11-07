@@ -93,3 +93,21 @@ How Kiro was used while building Spellbound. This feeds the submission write-up,
   1. **Phone layout:** at 375 px the keypad is wider than the shell, and Q, P, A and L are cut off. Keys need to shrink (still at least 44 px) or the gaps tighten on narrow screens.
   2. **Contrast:** the typed attempt is drawn in light green on the orange shell, outside the black LCD strip. Move it into the LCD, or give it its own dark panel (design.md contrast rule).
   3. In dev, a missing `/audio/words/<word>.mp3` returns Vite's index.html with status 200. Check that the engine treats a non-audio response as missing; the fallback did speak, so this works today.
+
+## 2026-11-08: credits arrive, two bugfix specs, toy-core finished
+- **Credits:** the 4,000 Kiroween credits were redeemed, and the CLI runs again.
+- **Bugfix spec `mobile-keypad-contrast`** (Kiro's bugfix spec type: `bugfix.md` plus design and tasks), in three rounds, each driven by a browser measurement:
+  1. A fluid grid and the attempt moved inside the black LCD. Result: nothing overflows at 320 px, but the keys were 22–36 px wide.
+  2. An **A–Z alphabetical keypad**, 7 per row, like the original toy and better for children who don't know QWERTY. Result: 32 px at 320, 40 px at 375, 53 px on desktop.
+  3. A tighter gutter and gaps, and **6 per row below 360 px**. Result: **at least 44 × 44 px at 320 px**, 53 px at 375 px, no horizontal scroll at any size.
+- **toy-core Phases 7–9 finished** (tasks 24–29):
+  - keyboard map documented
+  - settings store (reduced motion, quiet mode, dyslexia-friendly font stack, with no third-party font file), all persisted in try/catch-wrapped localStorage
+  - `playLetterSequence` with 400 ms gaps
+  - happy-dom end-to-end smoke tests E1–E8
+- **Feedback loops** (Claude ran the commands, Kiro fixed the code):
+  - Test isolation: one fake `emptyStorage` was shared by every settings test. Kiro fixed it with a `beforeEach`.
+  - Type error: two `noUncheckedIndexedAccess` errors that the tests-only hook missed. Kiro fixed them with `.at()` plus a guard.
+  - **Bugfix spec `say-it-silent`:** Say It mode was silent in the browser, because `playLetter` resolved quietly on a missing MP3 and never used the speech fallback. The smoke test used a fake engine, so it missed this. Fix: playWord and playLetter now return whether they played, and the fallback speaks every letter or word that didn't. Regression tests cover a 404 fetch and fake speech.
+- **Hook:** now runs `npm run typecheck && npm test`. Kiro refused to edit its own hook file, since writes to `.kiro/hooks/` are blocked for the agent (hooks run shell commands), so a human made the change. That's a sensible boundary worth noting in the write-up.
+- **Result:** all 30 toy-core tasks done; type-check clean; **234 tests pass**; build OK. Browser check: Spell, Say It ("him" spelled H-I-M), miss, reveal and correct all work, and a fresh load has no console errors.

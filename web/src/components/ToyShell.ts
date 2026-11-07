@@ -2,16 +2,21 @@
  * ToyShell.ts — Orange plastic toy-shell wrapper component.
  *
  * Composes GhostDisplay, AttemptDisplay, ReplayButton, and Keypad inside
- * the styled orange-shell <div>. Also renders the settings row (quiet mode,
- * reduced-motion toggles).
+ * the styled orange-shell <div>. Also renders the settings row:
+ *   - Quiet mode toggle (🔇 / 🔕)
+ *   - Reduced-motion toggle (🏃 / 🚶)
+ *   - Dyslexia-friendly font toggle (Aa)
  *
- * Does NOT hold any round state itself — all state lives in the RoundStore.
+ * All three settings delegate to the injected SettingsStore.
+ * Side-effects on the DOM (data attributes) and AudioEngine are applied by
+ * ToyScreen via settings.subscribe() — ToyShell only calls the store setters.
  *
- * Refs: REQ-1.1, REQ-1.3, design.md visual language.
+ * Refs: REQ-1.1, REQ-1.3, design.md visual language, typography.
  */
 
 import type { RoundStore } from '../store/round.js';
 import type { AudioEngine } from '../audio/engine.js';
+import type { SettingsStore } from '../store/settings.js';
 import { createGhostDisplay } from './GhostDisplay.js';
 import { createAttemptDisplay } from './AttemptDisplay.js';
 import { createReplayButton } from './ReplayButton.js';
@@ -20,10 +25,7 @@ import { createKeypad } from './Keypad.js';
 export type ToyShellOptions = {
   store: RoundStore;
   engine: AudioEngine;
-  getReducedMotion: () => boolean;
-  setReducedMotion: (on: boolean) => void;
-  getQuietMode: () => boolean;
-  setQuietMode: (on: boolean) => void;
+  settings: SettingsStore;
   /** Callback to replay the word/letters — wired by ToyScreen. */
   onReplay: () => void;
   /** Staggered reveal letters for reveal phase. */
@@ -40,16 +42,7 @@ export type ToyShellHandle = {
  * Returns a handle with the root element and a reveal updater.
  */
 export function createToyShell(opts: ToyShellOptions): ToyShellHandle {
-  const {
-    store,
-    engine,
-    getReducedMotion,
-    setReducedMotion,
-    getQuietMode,
-    setQuietMode,
-    onReplay,
-    getRevealLetters,
-  } = opts;
+  const { store, engine, settings, onReplay, getRevealLetters } = opts;
 
   // ── Shell wrapper ──────────────────────────────────────────────────────
   const shell = document.createElement('div');
@@ -65,7 +58,6 @@ export function createToyShell(opts: ToyShellOptions): ToyShellHandle {
   quietBtn.className = 'shell-icon-btn';
   quietBtn.setAttribute('aria-label', 'Toggle quiet mode');
   quietBtn.setAttribute('title', 'Quiet mode');
-  quietBtn.textContent = '🔇';
 
   // Reduced-motion button
   const motionBtn = document.createElement('button');
@@ -73,43 +65,58 @@ export function createToyShell(opts: ToyShellOptions): ToyShellHandle {
   motionBtn.className = 'shell-icon-btn';
   motionBtn.setAttribute('aria-label', 'Toggle reduced motion');
   motionBtn.setAttribute('title', 'Reduced motion');
-  motionBtn.textContent = '🏃';
+
+  // Dyslexia-friendly font button (icon: "Aa")
+  const dyslexiaBtn = document.createElement('button');
+  dyslexiaBtn.type = 'button';
+  dyslexiaBtn.className = 'shell-icon-btn';
+  dyslexiaBtn.setAttribute('aria-label', 'Toggle dyslexia-friendly font');
+  dyslexiaBtn.setAttribute('title', 'Dyslexia-friendly font');
 
   function updateSettingButtons(): void {
-    quietBtn.setAttribute('aria-pressed', String(getQuietMode()));
-    motionBtn.setAttribute('aria-pressed', String(getReducedMotion()));
-    // Update icon to reflect state
-    quietBtn.textContent = getQuietMode() ? '🔕' : '🔇';
-    motionBtn.textContent = getReducedMotion() ? '🚶' : '🏃';
+    const s = settings.getState();
+    quietBtn.setAttribute('aria-pressed', String(s.quietMode));
+    motionBtn.setAttribute('aria-pressed', String(s.reducedMotion));
+    dyslexiaBtn.setAttribute('aria-pressed', String(s.dyslexiaFont));
+    // Update icons to reflect state
+    quietBtn.textContent = s.quietMode ? '🔕' : '🔇';
+    motionBtn.textContent = s.reducedMotion ? '🚶' : '🏃';
+    dyslexiaBtn.textContent = 'Aa';
+    // Visual indicator for dyslexia font: underline when active
+    dyslexiaBtn.style.textDecoration = s.dyslexiaFont ? 'underline' : 'none';
   }
 
   quietBtn.addEventListener('click', () => {
-    const next = !getQuietMode();
-    setQuietMode(next);
-    engine.setQuiet(next);
-    localStorage.setItem('spellbound-quiet', String(next));
+    settings.setQuietMode(!settings.getState().quietMode);
+    // Note: engine.setQuiet() and DOM updates are applied by ToyScreen
+    // via settings.subscribe(). We call updateSettingButtons() here only
+    // for immediate button-state feedback (the subscription fires too, which
+    // is a no-op re-render — harmless).
     updateSettingButtons();
   });
 
   motionBtn.addEventListener('click', () => {
-    const next = !getReducedMotion();
-    setReducedMotion(next);
-    document.documentElement.dataset['reducedMotion'] = String(next);
-    localStorage.setItem('spellbound-reduced-motion', String(next));
+    settings.setReducedMotion(!settings.getState().reducedMotion);
     updateSettingButtons();
   });
 
-  settingsRow.append(quietBtn, motionBtn);
+  dyslexiaBtn.addEventListener('click', () => {
+    settings.setDyslexiaFont(!settings.getState().dyslexiaFont);
+    updateSettingButtons();
+  });
+
+  settingsRow.append(quietBtn, motionBtn, dyslexiaBtn);
 
   // ── Sub-components ─────────────────────────────────────────────────────
-  // Create attempt display first so it can be mounted inside the LCD strip
-  // (GhostDisplay root = .lcd-strip). This is the contrast fix: the attempt
-  // element lives on the black LCD background instead of the orange shell.
-  const attemptDisplay = createAttemptDisplay({ store, getReducedMotion });
+  // Create attempt display first so it can be mounted inside the LCD strip.
+  const attemptDisplay = createAttemptDisplay({
+    store,
+    getReducedMotion: () => settings.getState().reducedMotion,
+  });
 
   const ghostHandle = createGhostDisplay({
     store,
-    getReducedMotion,
+    getReducedMotion: () => settings.getState().reducedMotion,
     getRevealLetters,
     attemptEl: attemptDisplay,
   });
@@ -124,11 +131,13 @@ export function createToyShell(opts: ToyShellOptions): ToyShellHandle {
   });
 
   // ── Assemble ───────────────────────────────────────────────────────────
-  // attemptDisplay is already inside ghostHandle.element (.lcd-strip).
-  // Do not append it again at the shell level.
   shell.append(settingsRow, ghostHandle.element, replayBtn, keypad);
 
   updateSettingButtons();
+
+  // Keep buttons in sync when settings change externally (e.g. from ToyScreen
+  // reading the OS preference on init).
+  settings.subscribe(updateSettingButtons);
 
   return {
     element: shell,

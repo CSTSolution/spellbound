@@ -2,12 +2,12 @@
   "version": "v1",
   "hooks": [
     {
-      "name": "Run tests on TypeScript save",
+      "name": "Type-check and test on TypeScript save",
       "trigger": "PostFileSave",
       "matcher": "(shared|web/src)/.*\\.ts$",
       "action": {
         "type": "command",
-        "command": "npm test"
+        "command": "npm run typecheck && npm test"
       }
     }
   ]

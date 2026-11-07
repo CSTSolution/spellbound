@@ -7,6 +7,7 @@ import { createAttemptDisplay } from './AttemptDisplay.js';
 import { createRoundStore } from '../store/round.js';
 import type { EffectHandlers } from '../store/round.js';
 import { createToyShell } from './ToyShell.js';
+import { createSettingsStore } from '../store/settings.js';
 import type { AudioEngine } from '../audio/engine.js';
 
 function makeHandlers(): EffectHandlers {
@@ -145,14 +146,12 @@ describe('AttemptDisplay placement regression (Bug 2 — contrast)', () => {
   it('.lcd-attempt is a descendant of .lcd-strip when mounted via ToyShell', () => {
     const store = createRoundStore(makeHandlers());
     const engine = makeEngine();
+    const settings = createSettingsStore(null, null);
 
     const shellHandle = createToyShell({
       store,
       engine,
-      getReducedMotion: () => false,
-      setReducedMotion: vi.fn(),
-      getQuietMode: () => false,
-      setQuietMode: vi.fn(),
+      settings,
       onReplay: vi.fn(),
       getRevealLetters: () => [],
     });

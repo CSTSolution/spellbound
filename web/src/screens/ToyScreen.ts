@@ -8,19 +8,28 @@
  *  4. Wires the correct, miss, and reveal feedback flows (Phase 6).
  *  5. Manages reveal letter-by-letter stagger (120 ms apart).
  *  6. Composes ToyShell + ModeSelector.
+ *  7. Delegates settings (reducedMotion, quietMode, dyslexiaFont) to SettingsStore.
  *
- * Physical keyboard map:
- *   A–Z         → LETTER event (same as on-screen keypad)
- *   Backspace   → BACKSPACE event
- *   Enter       → SUBMIT event
- *   Space       → replay word / letter sequence
+ * ─── Physical keyboard map ────────────────────────────────────────────────
+ *   A–Z (case-insensitive)  →  LETTER event (same as on-screen keypad)
+ *   Backspace               →  BACKSPACE event
+ *   Enter                   →  SUBMIT event
+ *   Space                   →  Replay: speaks full word (Spell) or
+ *                               letter-by-letter sequence (Say It)
+ *   Any key (on splash)     →  Dismiss splash and start first round
  *
- * Refs: REQ-2.2, REQ-2.3, REQ-2.4, REQ-1.2, REQ-1.3, REQ-9.1,
- *       REQ-4.2, REQ-4.3, REQ-5.1–REQ-5.4, REQ-6.1–REQ-6.3.
+ * Tab order during active play:
+ *   Replay button → Submit key → ModeSelector tabs
+ *   Letter keys respond to keydown, not focus.
+ * ─────────────────────────────────────────────────────────────────────────
+ *
+ * Refs: REQ-2.2, REQ-2.3, REQ-2.4, REQ-1.2, REQ-1.3, REQ-1.4, REQ-9.1,
+ *       REQ-4.2, REQ-4.3, REQ-5.1–REQ-5.4, REQ-6.1–REQ-6.3, REQ-8.1, REQ-8.3.
  */
 
 import type { RoundStore } from '../store/round.js';
 import type { AudioEngine } from '../audio/engine.js';
+import type { SettingsStore } from '../store/settings.js';
 import type { WordEntry, WordPack } from '../../../shared/types/index.js';
 import { createToyShell } from '../components/ToyShell.js';
 import type { ToyShellHandle } from '../components/ToyShell.js';
@@ -51,6 +60,7 @@ export type ToyScreenOptions = {
   store: RoundStore;
   engine: AudioEngine;
   pack: WordPack;
+  settings: SettingsStore;
 };
 
 // ---------------------------------------------------------------------------
@@ -66,16 +76,22 @@ export function mountToyScreen(
   store: RoundStore,
   engine: AudioEngine,
   pack: WordPack,
+  settings: SettingsStore,
 ): () => void {
-  // ── Persistent UI state ───────────────────────────────────────────────
-  let reducedMotion = readBoolPref('spellbound-reduced-motion') ??
-    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  let quietMode = readBoolPref('spellbound-quiet') ?? false;
 
-  // Sync html data attributes on load
-  document.documentElement.dataset['reducedMotion'] = String(reducedMotion);
+  // ── Apply initial settings side-effects ───────────────────────────────
+  const initialSettings = settings.getState();
+  document.documentElement.dataset['reducedMotion'] = String(initialSettings.reducedMotion);
+  document.documentElement.dataset['dyslexiaFont'] = String(initialSettings.dyslexiaFont);
+  if (initialSettings.quietMode) engine.setQuiet(true);
 
-  if (quietMode) engine.setQuiet(true);
+  // ── Subscribe to settings changes for side-effects ────────────────────
+  const unsubSettings = settings.subscribe(() => {
+    const s = settings.getState();
+    document.documentElement.dataset['reducedMotion'] = String(s.reducedMotion);
+    document.documentElement.dataset['dyslexiaFont'] = String(s.dyslexiaFont);
+    engine.setQuiet(s.quietMode);
+  });
 
   // ── Reveal state ───────────────────────────────────────────────────────
   let revealLetters: string[] = [];
@@ -90,7 +106,7 @@ export function mountToyScreen(
     clearRevealTimers();
     revealLetters = [];
 
-    if (reducedMotion) {
+    if (settings.getState().reducedMotion) {
       // Instant: show full word right away
       revealLetters = word.toUpperCase().split('');
       return;
@@ -101,10 +117,6 @@ export function mountToyScreen(
     letters.forEach((letter, i) => {
       const t = setTimeout(() => {
         revealLetters.push(letter);
-        // Trigger a re-render by notifying subscribers
-        // We piggyback on the existing store subscription by dispatching
-        // a no-op that changes nothing, but since we can't do that cleanly,
-        // we call the renderReveal callback directly.
         renderReveal();
       }, i * 120);
       revealTimers.push(t);
@@ -124,11 +136,16 @@ export function mountToyScreen(
     if (target === null) return;
 
     if (state.mode === 'spell') {
-      // Use speech synthesis fallback (MP3s come in a later phase)
+      // Try AudioEngine playWord first; falls back to speech internally
       await speakWithFallback(target.word);
     } else {
-      // Say It mode: spell letter by letter with 400 ms gaps (REQ-1.4, REQ-8.3)
-      await speakLettersWithFallback(target.word);
+      // Say It mode: letter-by-letter with 400 ms gaps (REQ-1.4, REQ-8.3)
+      // Use AudioEngine.playLetterSequence if available, else fallback
+      if (typeof engine.playLetterSequence === 'function') {
+        await engine.playLetterSequence(target.word);
+      } else {
+        await speakLettersWithFallback(target.word);
+      }
     }
   }
 
@@ -161,10 +178,6 @@ export function mountToyScreen(
 
   const unsubStore = store.subscribe(onStoreChange);
 
-  // ── Audio effect handlers are already wired in createRoundStore ─────────
-  // The store's speakWord / spellLetters effects call the handlers we injected.
-  // Those handlers fall back to speechSynthesis if MP3 is missing.
-
   // ── Build DOM ──────────────────────────────────────────────────────────
   const screenEl = document.createElement('div');
   screenEl.className = 'toy-screen';
@@ -172,15 +185,12 @@ export function mountToyScreen(
   const shellHandle: ToyShellHandle = createToyShell({
     store,
     engine,
-    getReducedMotion: () => reducedMotion,
-    setReducedMotion: (on) => { reducedMotion = on; },
-    getQuietMode: () => quietMode,
-    setQuietMode: (on) => { quietMode = on; },
+    settings,
     onReplay: () => { void doReplay(); },
     getRevealLetters: () => revealLetters,
   });
 
-  // Wire the reveal renderer — ToyShell exposes triggerRevealUpdate
+  // Wire the reveal renderer
   renderReveal = (): void => {
     shellHandle.triggerRevealUpdate();
   };
@@ -226,20 +236,24 @@ export function mountToyScreen(
   }
 
   // ── Global keyboard listener ───────────────────────────────────────────
-  // Physical keyboard map (documented here per task 24 requirement):
-  //   A–Z       → LETTER  (case-insensitive)
-  //   Backspace → BACKSPACE
-  //   Enter     → SUBMIT
-  //   Space     → replay word / letter sequence
+  // Physical keyboard map (REQ-2.2, design.md keyboard-only play):
+  //
+  //   A–Z (case-insensitive) → LETTER event (same as on-screen keypad)
+  //   Backspace              → BACKSPACE event
+  //   Enter                  → SUBMIT event
+  //   Space                  → replay word (Spell) or letter sequence (Say It)
+  //   Any key on splash      → dismiss splash, start first round
+  //
+  // Tab order: Replay button → Submit key → ModeSelector tabs.
+  // Letter keys respond to keydown events, not focus state.
 
   function handleKeyDown(e: KeyboardEvent): void {
-    // Ignore if focus is in an input or the splash is shown
     if (!started) {
       handleStart();
       return;
     }
 
-    // Don't intercept keys when a settings button has focus
+    // Don't intercept keys when an input element has focus
     const tag = (e.target as HTMLElement).tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA') return;
 
@@ -300,6 +314,7 @@ export function mountToyScreen(
   function teardown(): void {
     window.removeEventListener('keydown', handleKeyDown);
     unsubStore();
+    unsubSettings();
     clearRevealTimers();
     screenEl.remove();
     splash.remove();
@@ -307,19 +322,4 @@ export function mountToyScreen(
   }
 
   return teardown;
-}
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-function readBoolPref(key: string): boolean | null {
-  try {
-    const v = localStorage.getItem(key);
-    if (v === 'true') return true;
-    if (v === 'false') return false;
-  } catch {
-    // localStorage may be unavailable (private browsing, etc.)
-  }
-  return null;
 }

@@ -34,7 +34,9 @@
   /* ── Typography ────────────────────────────────────────────────────── */
   --font-lcd:         'VT323', 'Courier New', monospace;
   --font-ui:          'Nunito', 'Fredoka One', sans-serif;
-  --font-dyslexia:    'OpenDyslexic', sans-serif;
+  /* Dyslexia-friendly stack: falls through to whatever is installed.
+     No external font file loaded — design.md requires no third-party fonts. */
+  --font-dyslexia:    'OpenDyslexic', 'Lexend', 'Comic Sans MS', system-ui, sans-serif;
 
   --text-lcd-min:     clamp(1.5rem, 5vw, 2.5rem);  /* 24 px minimum */
   --text-body-min:    1rem;                          /* 16 px minimum */

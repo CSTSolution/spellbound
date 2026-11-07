@@ -30,10 +30,18 @@ body {
   overflow-y: auto;
 }
 
-/* Dyslexia-friendly font swap — activated by data-dyslexia="true" on <html> */
-html[data-dyslexia='true'] body,
-html[data-dyslexia='true'] button:not(.key--letter) {
+/* Dyslexia-friendly font swap — activated by data-dyslexia-font="true" on <html>
+   Applied to all non-LCD text: body copy, buttons, labels.
+   Wider letter-spacing (0.05em) and word-spacing (0.1em) aid readability.
+   No font file is loaded — the stack falls through to whatever is installed. */
+html[data-dyslexia-font='true'] body,
+html[data-dyslexia-font='true'] button:not(.key):not(.lcd-text),
+html[data-dyslexia-font='true'] .shell-settings,
+html[data-dyslexia-font='true'] .replay-btn,
+html[data-dyslexia-font='true'] .mode-selector {
   font-family: var(--font-dyslexia);
+  letter-spacing: 0.05em;
+  word-spacing: 0.1em;
 }
 
 /* Focus rings — visible, never suppressed */

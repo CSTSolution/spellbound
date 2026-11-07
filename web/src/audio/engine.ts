@@ -19,6 +19,7 @@
 
 import { letterAudioUrl, wordAudioUrl } from './word-manifest.js';
 import { SFX_RECIPES, type MinimalAudioContext, type SfxName } from './sfx.js';
+import { speakWithFallback } from './speech-fallback.js';
 
 // ---------------------------------------------------------------------------
 // Minimal interfaces for dependency injection
@@ -82,6 +83,12 @@ export class AudioEngine {
    */
   readonly #fetchFn: (url: string) => Promise<ArrayBuffer>;
 
+  /**
+   * Sleep function — injectable for tests to skip 400 ms gaps.
+   * Exposed as a non-private property so tests can override it on the instance.
+   */
+  _sleepFn: (ms: number) => Promise<void> = defaultSleep;
+
   constructor(
     contextFactory: () => FullAudioContextLike,
     fetchFn?: (url: string) => Promise<ArrayBuffer>,
@@ -110,22 +117,52 @@ export class AudioEngine {
 
   /**
    * Fetch and play the TTS audio for a word.
-   * Never throws; failures are reported via onError.
-   * Quiet mode does NOT suppress this (REQ-5.1).
+   *
+   * Returns `true` if the MP3 was fetched and played successfully.
+   * Returns `false` if the fetch or decode failed (onError still fires).
+   * Never throws; quiet mode does NOT suppress this (REQ-5.1).
    */
-  async playWord(word: string): Promise<void> {
+  async playWord(word: string): Promise<boolean> {
     const url = wordAudioUrl(word);
-    await this.#playUrl(url);
+    return this.#playUrl(url);
   }
 
   /**
    * Fetch and play the TTS audio for a single letter.
-   * Never throws; failures are reported via onError.
-   * Quiet mode does NOT suppress this.
+   *
+   * Returns `true` if the MP3 was fetched and played successfully.
+   * Returns `false` if the fetch or decode failed (onError still fires).
+   * Never throws; quiet mode does NOT suppress this.
    */
-  async playLetter(letter: string): Promise<void> {
+  async playLetter(letter: string): Promise<boolean> {
     const url = letterAudioUrl(letter);
-    await this.#playUrl(url);
+    return this.#playUrl(url);
+  }
+
+  /**
+   * Play each letter of `word` individually with 400 ms gaps between letters.
+   * Used by Say It mode and the Replay button (REQ-1.4, REQ-8.1, REQ-8.3).
+   *
+   * When a letter MP3 is missing or fails, `speakWithFallback` is used for
+   * that letter so Say It mode is never silent (REQ-1.4).
+   * Quiet mode does NOT suppress letter audio — only SFX is muted.
+   *
+   * @param word   Word to spell out (e.g. "cat" → C … A … T).
+   * @param gapMs  Pause between letters in ms (default 400 — REQ-1.4).
+   *               Injected in tests via `_sleepFn` override.
+   */
+  async playLetterSequence(word: string, gapMs = 400): Promise<void> {
+    const letters = word.split('');
+    for (let i = 0; i < letters.length; i++) {
+      const letter = letters[i] as string;
+      const played = await this.playLetter(letter);
+      if (!played) {
+        await speakWithFallback(letter.toUpperCase());
+      }
+      if (i < letters.length - 1) {
+        await this._sleepFn(gapMs);
+      }
+    }
   }
 
   /** Enable or disable quiet mode. */
@@ -171,8 +208,8 @@ export class AudioEngine {
     return this.#ctx;
   }
 
-  /** Play audio from a URL; resolves quietly on any failure. */
-  async #playUrl(url: string): Promise<void> {
+  /** Play audio from a URL; returns true on success, false on any failure. */
+  async #playUrl(url: string): Promise<boolean> {
     try {
       const buffer = await this.#fetchAndCacheUrl(url);
       const ctx = this.#getContext();
@@ -180,8 +217,10 @@ export class AudioEngine {
       source.buffer = buffer;
       source.connect(ctx.destination);
       source.start(ctx.currentTime);
+      return true;
     } catch (err) {
       this.#reportError(err);
+      return false;
     }
   }
 
@@ -215,6 +254,14 @@ async function defaultFetch(url: string): Promise<ArrayBuffer> {
     throw new Error(`Audio fetch failed: ${response.status.toString()} ${url}`);
   }
   return response.arrayBuffer();
+}
+
+// ---------------------------------------------------------------------------
+// Default sleep helper
+// ---------------------------------------------------------------------------
+
+function defaultSleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 // ---------------------------------------------------------------------------

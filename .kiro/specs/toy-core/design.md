@@ -283,7 +283,113 @@ class AudioEngine {
 
 ---
 
-## Accessibility implementation notes
+## Settings store (`web/src/store/settings.ts`)
+
+A small, framework-free observable store that holds the three user preferences:
+`reducedMotion`, `quietMode`, and `dyslexiaFont`. It is the single source of
+truth for these flags, replacing the ad-hoc `localStorage` reads scattered
+across `ToyScreen` and `ToyShell`.
+
+```ts
+type SettingsState = {
+  reducedMotion: boolean;
+  quietMode: boolean;
+  dyslexiaFont: boolean;
+};
+
+interface SettingsStore {
+  getState(): SettingsState;
+  setReducedMotion(on: boolean): void;
+  setQuietMode(on: boolean): void;
+  setDyslexiaFont(on: boolean): void;
+  subscribe(listener: () => void): () => void;
+}
+```
+
+Initialisation order:
+1. Read `localStorage` for each key (try/catch; fall through to defaults).
+2. If no localStorage value for `reducedMotion`, fall back to
+   `matchMedia('(prefers-reduced-motion: reduce)').matches` (try/catch).
+3. Defaults: all `false`.
+
+Every setter persists to localStorage (try/catch) and calls subscribers.
+
+Side-effects applied by setters (outside the store itself, wired in
+`ToyScreen`/`ToyShell`):
+- `setReducedMotion`: `document.documentElement.dataset.reducedMotion = …`
+- `setDyslexiaFont`: `document.documentElement.dataset.dyslexiaFont = …`
+- `setQuietMode`: `engine.setQuiet(…)`
+
+### Test specification (`web/src/store/settings.test.ts`)
+
+| # | Test | What it checks |
+|---|------|----------------|
+| S1 | Defaults | `reducedMotion=false`, `quietMode=false`, `dyslexiaFont=false` when localStorage is empty and matchMedia is unavailable |
+| S2 | Reads reducedMotion from localStorage | `createSettingsStore` with stubbed localStorage containing `'true'` returns `reducedMotion: true` |
+| S3 | Reads OS preference when no localStorage | `createSettingsStore` with fake matchMedia `matches: true` returns `reducedMotion: true` |
+| S4 | Setter notifies subscribers | `subscribe` listener called once after `setQuietMode` |
+| S5 | Setter persists to localStorage | `localStorage.setItem` called with correct key after `setDyslexiaFont` |
+| S6 | localStorage errors are swallowed | Passing a broken `localStorage` (throws) does not throw on init or set |
+
+---
+
+## AudioEngine — `playLetterSequence`
+
+```ts
+async playLetterSequence(word: string): Promise<void>
+```
+
+Plays `playLetter(letter)` for each character of `word` in order, inserting a
+400 ms pause between letters. Quiet mode does NOT suppress letter audio.
+Errors inside `playLetter` are already swallowed internally (never throws).
+
+Implementation sketch:
+
+```ts
+async playLetterSequence(word: string): Promise<void> {
+  const letters = word.split('');
+  for (let i = 0; i < letters.length; i++) {
+    await this.playLetter(letters[i] as string);
+    if (i < letters.length - 1) {
+      await sleep(400);
+    }
+  }
+}
+```
+
+Where `sleep` is a module-level `(ms: number) => Promise<void>` using
+`setTimeout`. An injectable `sleepFn` parameter may be used for tests.
+
+---
+
+## End-to-end smoke test design (`web/src/screens/ToyScreen.test.ts`)
+
+Test environment: `@vitest-environment happy-dom`.
+
+### Fake helpers used in all tests
+
+```ts
+function makeFakeHandlers(): EffectHandlers {
+  // scheduleTimer returns a cancel fn; stores pending callbacks for vi.runAllTimers()
+}
+function makeFakeEngine(): /* partial AudioEngine */ {
+  // playSfx: vi.fn(), playWord: vi.fn → resolved promise,
+  // playLetterSequence: vi.fn → resolved promise, setQuiet: vi.fn
+}
+```
+
+### Test cases
+
+| # | Name | Setup | Action | Assert |
+|---|------|-------|--------|--------|
+| E1 | Correct answer advances | Store in typing phase, attempt = word | dispatch SUBMIT | Phase → `feedback-correct`; after FEEDBACK_DONE timer → idle → new round (phase → listening) |
+| E2 | Two misses trigger reveal | Store in typing phase | dispatch SUBMIT twice with wrong attempt | Phase → reveal after 2nd miss |
+| E3 | Say It mode emits spellLetters | Start with mode='say-it' | dispatch START | `spellLetters` effect handler called (not `speakWord`) |
+| E4 | Keyboard-only: letters | Mount ToyScreen, dismiss splash via keydown | Synthesise keydown events for 'c','a','t' | store.getState().attempt === 'cat' |
+| E5 | Keyboard-only: Enter submits | Attempt = word | Synthesise Enter keydown | Phase → `feedback-correct` |
+| E6 | Quiet mode: SFX suppressed | Settings quietMode=true | dispatch LETTER | `playSfx` not called |
+| E7 | Reduced motion: no animation classes | Settings reducedMotion=true, phase=feedback-correct | Trigger feedback-correct | `.ghost--bounce` class NOT present on ghost wrapper |
+| E8 | Quiet mode does not suppress letters | Settings quietMode=true, mode=say-it | dispatch START | `spellLetters` handler IS called |
 
 - `GhostDisplay` / `AttemptDisplay` wrapped in `<div role="status" aria-live="polite">` — screen reader announces each phase change.
 - Every `LetterKey` has `aria-label="letter A"` etc.

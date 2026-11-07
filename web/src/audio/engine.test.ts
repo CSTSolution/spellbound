@@ -14,11 +14,28 @@
  *  7. Audio P1 — fast-check property: quiet mode invariants
  */
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, afterEach } from 'vitest';
 import * as fc from 'fast-check';
 import { AudioEngine } from './engine.js';
 import type { AudioBufferLike, AudioBufferSourceNodeLike, FullAudioContextLike } from './engine.js';
 import type { SfxName } from './sfx.js';
+import {
+  setSpeechSynthOverride,
+  setUtteranceFactory,
+  type SpeechSynthesisLike,
+  type UtteranceLike,
+} from './speech-fallback.js';
+
+// Reset speech-fallback overrides between tests so they don't bleed across groups.
+afterEach(() => {
+  setSpeechSynthOverride(null);
+  setUtteranceFactory((_text: string): UtteranceLike => ({
+    lang: 'en-US',
+    rate: 0.8,
+    onend: null,
+    onerror: null,
+  }));
+});
 
 // ---------------------------------------------------------------------------
 // Fake AudioParam — satisfies the methods sfx.ts actually calls
@@ -258,14 +275,14 @@ describe('AudioEngine — missing / failed audio', () => {
     const { ctx } = makeFakeCtx();
     const engine = new AudioEngine(() => ctx, failingFetch);
 
-    await expect(engine.playWord('ghost')).resolves.toBeUndefined();
+    await expect(engine.playWord('ghost')).resolves.toBe(false);
   });
 
   it('playWord resolves without throwing when decodeAudioData fails', async () => {
     const { ctx } = makeFakeCtx(false);
     const engine = new AudioEngine(() => ctx, fakeFetch);
 
-    await expect(engine.playWord('ghost')).resolves.toBeUndefined();
+    await expect(engine.playWord('ghost')).resolves.toBe(false);
   });
 
   it('playWord calls onError with the thrown error when fetch fails', async () => {
@@ -284,7 +301,28 @@ describe('AudioEngine — missing / failed audio', () => {
     const { ctx } = makeFakeCtx();
     const engine = new AudioEngine(() => ctx, failingFetch);
 
-    await expect(engine.playLetter('x')).resolves.toBeUndefined();
+    await expect(engine.playLetter('x')).resolves.toBe(false);
+  });
+
+  it('playWord returns true when fetch succeeds', async () => {
+    const { ctx } = makeFakeCtx();
+    const engine = new AudioEngine(() => ctx, fakeFetch);
+
+    await expect(engine.playWord('cat')).resolves.toBe(true);
+  });
+
+  it('playLetter returns true when fetch succeeds', async () => {
+    const { ctx } = makeFakeCtx();
+    const engine = new AudioEngine(() => ctx, fakeFetch);
+
+    await expect(engine.playLetter('c')).resolves.toBe(true);
+  });
+
+  it('playLetter returns false when fetch 404s', async () => {
+    const { ctx } = makeFakeCtx();
+    const engine = new AudioEngine(() => ctx, failingFetch);
+
+    await expect(engine.playLetter('c')).resolves.toBe(false);
   });
 });
 
@@ -357,6 +395,54 @@ describe('AudioEngine — quiet mode', () => {
     await engine.playLetter('c');
 
     expect(rec.sourcesStarted).toBe(1);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 6b. playLetterSequence
+// ---------------------------------------------------------------------------
+
+describe('AudioEngine — playLetterSequence', () => {
+  it('plays each letter of a word in order', async () => {
+    const fetched: string[] = [];
+    const trackingFetch = async (url: string): Promise<ArrayBuffer> => {
+      fetched.push(url);
+      return new ArrayBuffer(0);
+    };
+    const { ctx } = makeFakeCtx();
+    const engine = new AudioEngine(() => ctx, trackingFetch);
+    // Replace sleep so the test doesn't wait 400 ms × 3 gaps
+    engine._sleepFn = async (_ms: number) => {};
+
+    await engine.playLetterSequence('cat');
+
+    // c, a, t — each maps to /audio/letters/<letter>.mp3
+    expect(fetched).toEqual([
+      '/audio/letters/c.mp3',
+      '/audio/letters/a.mp3',
+      '/audio/letters/t.mp3',
+    ]);
+  });
+
+  it('starts exactly one buffer source per letter', async () => {
+    const { ctx, rec } = makeFakeCtx();
+    const engine = new AudioEngine(() => ctx, fakeFetch);
+    engine._sleepFn = async (_ms: number) => {};
+
+    await engine.playLetterSequence('hi');
+
+    expect(rec.sourcesStarted).toBe(2);
+  });
+
+  it('still plays all letters in quiet mode (TTS not suppressed)', async () => {
+    const { ctx, rec } = makeFakeCtx();
+    const engine = new AudioEngine(() => ctx, fakeFetch);
+    engine.setQuiet(true);
+    engine._sleepFn = async (_ms: number) => {};
+
+    await engine.playLetterSequence('dog');
+
+    expect(rec.sourcesStarted).toBe(3);
   });
 });
 
@@ -434,4 +520,95 @@ describe('Audio P1 — quiet mode invariants (fast-check)', () => {
       );
     },
   );
+});
+
+// ---------------------------------------------------------------------------
+// 8. Regression: Say It mode speech fallback (bug: say-it-silent)
+//
+// When letter MP3s are missing (404), playLetterSequence MUST invoke the
+// Web Speech API fallback for each letter.  When MP3s succeed, speech MUST
+// NOT be called (no double-speak).
+// ---------------------------------------------------------------------------
+
+describe('AudioEngine — Say It speech fallback regression', () => {
+  /**
+   * Build a pair of (fakeSynth, spokenTexts) where the utterance factory
+   * records each text into `spokenTexts` so tests can assert on order/content.
+   */
+  function makeSpeechSpy(): { fakeSynth: SpeechSynthesisLike; spokenTexts: string[] } {
+    const spokenTexts: string[] = [];
+
+    setUtteranceFactory((text: string): UtteranceLike => {
+      spokenTexts.push(text);
+      return { lang: 'en-US', rate: 0.8, onend: null, onerror: null };
+    });
+
+    const fakeSynth: SpeechSynthesisLike = {
+      speak(u) { u.onend?.(); },
+      cancel() {},
+    };
+    setSpeechSynthOverride(fakeSynth);
+
+    return { fakeSynth, spokenTexts };
+  }
+
+  it('Say It: speaks each letter of "cat" via fallback when all MP3s are 404', async () => {
+    const { spokenTexts } = makeSpeechSpy();
+
+    const { ctx } = makeFakeCtx();
+    const engine = new AudioEngine(() => ctx, failingFetch);
+    engine._sleepFn = async (_ms: number) => {};
+
+    await engine.playLetterSequence('cat');
+
+    // All three letters spoken via fallback, uppercase, in order
+    expect(spokenTexts).toEqual(['C', 'A', 'T']);
+  });
+
+  it('Say It: inserts the 400 ms gap between letters', async () => {
+    const gapsSeen: number[] = [];
+    makeSpeechSpy();
+
+    const { ctx } = makeFakeCtx();
+    const engine = new AudioEngine(() => ctx, failingFetch);
+    engine._sleepFn = async (ms: number) => { gapsSeen.push(ms); };
+
+    await engine.playLetterSequence('cat', 400);
+
+    // 3 letters → 2 inter-letter gaps; no gap after the last letter
+    expect(gapsSeen).toEqual([400, 400]);
+  });
+
+  it('Say It: does NOT call speech when the letter MP3 succeeds', async () => {
+    const { spokenTexts } = makeSpeechSpy();
+
+    const { ctx } = makeFakeCtx();
+    const engine = new AudioEngine(() => ctx, fakeFetch); // fetch succeeds
+    engine._sleepFn = async (_ms: number) => {};
+
+    await engine.playLetterSequence('cat');
+
+    expect(spokenTexts).toHaveLength(0);
+  });
+
+  it('Spell mode: playWord returns true and speech is NOT called when MP3 succeeds', async () => {
+    const { spokenTexts } = makeSpeechSpy();
+
+    const { ctx } = makeFakeCtx();
+    const engine = new AudioEngine(() => ctx, fakeFetch);
+
+    const played = await engine.playWord('ghost');
+
+    expect(played).toBe(true);
+    expect(spokenTexts).toHaveLength(0);
+  });
+
+  it('Spell mode: playWord returns false when MP3 is missing', async () => {
+    const { ctx } = makeFakeCtx();
+    const engine = new AudioEngine(() => ctx, failingFetch);
+
+    const played = await engine.playWord('ghost');
+
+    expect(played).toBe(false);
+  });
 });

@@ -278,6 +278,31 @@
   50%       { opacity: 1; }
 }
 
+/* ── Narrow-viewport gutter + shell padding reduction (≤ 420 px) ───────
+ *
+ * At 320 px the default toy-screen padding (--space-md = 16 px each side)
+ * and toy-shell padding (--space-lg = 24 px each side) leave only ~240 px
+ * for the keypad — too narrow for 7 × 44 px keys.
+ *
+ * Reducing both to 8 px gives ≈288 px of keypad space at 320 px:
+ *   (320 − 2×8 − 2×8) = 288 px → 6 cols × ~44 px  ✅
+ * And ≈343 px at 375 px:
+ *   (375 − 2×8 − 2×8) = 343 px → 7 cols × ~47 px  ✅
+ *
+ * Desktop (> 420 px) is unchanged.
+ * ─────────────────────────────────────────────────────────────────────── */
+@media (max-width: 420px) {
+  .toy-screen {
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+
+  .toy-shell {
+    padding-left: var(--space-sm);   /* 0.5 rem ≈ 8 px */
+    padding-right: var(--space-sm);
+  }
+}
+
 /* ── Mode selector ────────────────────────────────────────────────────── */
 .mode-selector {
   display: flex;

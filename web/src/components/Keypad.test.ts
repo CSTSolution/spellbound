@@ -2,7 +2,7 @@
 /**
  * Keypad.test.ts — Unit tests for the Keypad component.
  */
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { createKeypad } from './Keypad.js';
 import { createRoundStore } from '../store/round.js';
 import type { EffectHandlers } from '../store/round.js';
@@ -144,17 +144,17 @@ describe('Keypad fluid layout regression (Bug 1 — mobile overflow)', () => {
     }
   });
 
-  it('QWERTY rows 1, 2, 3 have --row-cols matching key counts (10, 9, 7)', () => {
+  it('A–Z letter rows have --row-cols matching key counts (7, 7, 7, 5)', () => {
     const store = createRoundStore(makeHandlers());
     const el = createKeypad({ store, onAnyPress: () => {} });
 
     const rows = Array.from(el.querySelectorAll('.keypad__row')) as HTMLElement[];
-    // First 3 rows are the QWERTY rows
-    const expectedCols = [10, 9, 7];
+    // First 4 rows are the alphabetical letter rows
+    const expectedCols = [7, 7, 7, 5];
     for (let i = 0; i < expectedCols.length; i++) {
       const row = rows[i] as HTMLElement;
       const rowCols = parseInt(row.style.getPropertyValue('--row-cols'), 10);
-      expect(rowCols).toBe(expectedCols[i]);
+      expect(rowCols, `Row ${i} should have ${expectedCols[i]} cols`).toBe(expectedCols[i]);
     }
   });
 
@@ -166,5 +166,163 @@ describe('Keypad fluid layout regression (Bug 1 — mobile overflow)', () => {
     const bottomRow = rows[rows.length - 1] as HTMLElement;
     const rowCols = parseInt(bottomRow.style.getPropertyValue('--row-cols'), 10);
     expect(rowCols).toBe(2);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// A–Z alphabetical order test
+// ---------------------------------------------------------------------------
+
+describe('Keypad alphabetical layout', () => {
+  it('keys appear in strict A–Z order across all letter rows', () => {
+    const store = createRoundStore(makeHandlers());
+    const el = createKeypad({ store, onAnyPress: () => {} });
+
+    const rows = Array.from(el.querySelectorAll('.keypad__row')) as HTMLElement[];
+    // All rows except the last (action row) are letter rows
+    const letterRows = rows.slice(0, rows.length - 1);
+
+    const letters: string[] = [];
+    for (const row of letterRows) {
+      const keys = Array.from(row.querySelectorAll('.key--letter')) as HTMLButtonElement[];
+      for (const key of keys) {
+        const label = key.getAttribute('aria-label');
+        // aria-label is "letter A", "letter B", etc.
+        if (label !== null) {
+          const letter = label.replace('letter ', '').trim();
+          letters.push(letter);
+        }
+      }
+    }
+
+    expect(letters).toHaveLength(26);
+    const expected = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
+    expect(letters).toEqual(expected);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Narrow-viewport 6-column mode (REQ-K5)
+// ---------------------------------------------------------------------------
+
+describe('Keypad narrow-viewport 6-column mode (< 360 px)', () => {
+  // Save the real matchMedia so we can restore it after each test.
+  const realMatchMedia = window.matchMedia;
+
+  afterEach(() => {
+    Object.defineProperty(window, 'matchMedia', {
+      writable: true,
+      configurable: true,
+      value: realMatchMedia,
+    });
+  });
+
+  /** Install a matchMedia stub that returns `matches` for all queries. */
+  function mockNarrow(matches: boolean): void {
+    Object.defineProperty(window, 'matchMedia', {
+      writable: true,
+      configurable: true,
+      value: (query: string) => ({
+        matches,
+        media: query,
+        onchange: null,
+        addListener: () => {},
+        removeListener: () => {},
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        dispatchEvent: () => false,
+      }),
+    });
+  }
+
+  it('uses 6 letter rows when matchMedia (max-width: 359px) matches', () => {
+    mockNarrow(true);
+    const store = createRoundStore(makeHandlers());
+    const el = createKeypad({ store, onAnyPress: () => {} });
+
+    const rows = Array.from(el.querySelectorAll('.keypad__row')) as HTMLElement[];
+    // 5 letter rows (A-F, G-L, M-R, S-X, Y-Z) + 1 action row = 6 total
+    expect(rows).toHaveLength(6);
+  });
+
+  it('first four letter rows have --row-cols of 6 in narrow mode', () => {
+    mockNarrow(true);
+    const store = createRoundStore(makeHandlers());
+    const el = createKeypad({ store, onAnyPress: () => {} });
+
+    const rows = Array.from(el.querySelectorAll('.keypad__row')) as HTMLElement[];
+    // Rows 0–3 are 6-key rows
+    for (let i = 0; i < 4; i++) {
+      const row = rows.at(i);
+      expect(row, `Row ${i} should exist`).toBeDefined();
+      if (row === undefined) continue;
+      const cols = parseInt(row.style.getPropertyValue('--row-cols'), 10);
+      expect(cols, `Row ${i} should have 6 cols`).toBe(6);
+    }
+  });
+
+  it('Y-Z row (row index 4) has --row-cols of 2 in narrow mode', () => {
+    mockNarrow(true);
+    const store = createRoundStore(makeHandlers());
+    const el = createKeypad({ store, onAnyPress: () => {} });
+
+    const rows = Array.from(el.querySelectorAll('.keypad__row')) as HTMLElement[];
+    const yzRow = rows[4] as HTMLElement;
+    const cols = parseInt(yzRow.style.getPropertyValue('--row-cols'), 10);
+    expect(cols).toBe(2);
+  });
+
+  it('action row (last row) has --row-cols of 2 in narrow mode', () => {
+    mockNarrow(true);
+    const store = createRoundStore(makeHandlers());
+    const el = createKeypad({ store, onAnyPress: () => {} });
+
+    const rows = Array.from(el.querySelectorAll('.keypad__row')) as HTMLElement[];
+    const actionRow = rows[rows.length - 1] as HTMLElement;
+    const cols = parseInt(actionRow.style.getPropertyValue('--row-cols'), 10);
+    expect(cols).toBe(2);
+  });
+
+  it('all 26 letters still appear in A–Z order in narrow mode', () => {
+    mockNarrow(true);
+    const store = createRoundStore(makeHandlers());
+    const el = createKeypad({ store, onAnyPress: () => {} });
+
+    const rows = Array.from(el.querySelectorAll('.keypad__row')) as HTMLElement[];
+    // All rows except the last (action row) are letter rows
+    const letterRows = rows.slice(0, rows.length - 1);
+
+    const letters: string[] = [];
+    for (const row of letterRows) {
+      const keys = Array.from(row.querySelectorAll('.key--letter')) as HTMLButtonElement[];
+      for (const key of keys) {
+        const label = key.getAttribute('aria-label');
+        if (label !== null) {
+          letters.push(label.replace('letter ', '').trim());
+        }
+      }
+    }
+
+    expect(letters).toHaveLength(26);
+    expect(letters).toEqual('ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split(''));
+  });
+
+  it('uses standard 7-col layout when matchMedia does NOT match narrow', () => {
+    mockNarrow(false);
+    const store = createRoundStore(makeHandlers());
+    const el = createKeypad({ store, onAnyPress: () => {} });
+
+    const rows = Array.from(el.querySelectorAll('.keypad__row')) as HTMLElement[];
+    // Standard layout: 4 letter rows + 1 action row = 5
+    expect(rows).toHaveLength(5);
+
+    const expectedCols = [7, 7, 7, 5];
+    for (let i = 0; i < expectedCols.length; i++) {
+      const row = rows.at(i);
+      expect(row, `Row ${i} should exist`).toBeDefined();
+      if (row === undefined) continue;
+      const cols = parseInt(row.style.getPropertyValue('--row-cols'), 10);
+      expect(cols, `Row ${i} should have ${expectedCols[i]} cols`).toBe(expectedCols[i]);
+    }
   });
 });

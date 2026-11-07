@@ -1,25 +1,58 @@
 /**
- * Keypad.ts — On-screen QWERTY keypad.
+ * Keypad.ts — On-screen alphabetical A–Z keypad.
  *
- * Renders 26 LetterKey instances in a 3-row QWERTY layout, plus:
+ * Renders 26 LetterKey instances in an alphabetical layout matching the
+ * original 1978 talking spelling toy, plus:
  *   - BackspaceKey (⌫) — dispatches BACKSPACE
  *   - SubmitKey    (↵) — dispatches SUBMIT
+ *
+ * Standard layout (7 keys per row — viewports ≥ 360 px):
+ *   Row 1: A B C D E F G
+ *   Row 2: H I J K L M N
+ *   Row 3: O P Q R S T U
+ *   Row 4: V W X Y Z
+ *   Row 5: ⌫  ↵  (action row, --row-cols: 2)
+ *
+ * Narrow layout (6 keys per row — viewports < 360 px, e.g. 320 px):
+ *   Row 1: A B C D E F
+ *   Row 2: G H I J K L
+ *   Row 3: M N O P Q R
+ *   Row 4: S T U V W X
+ *   Row 5: Y Z          (--row-cols: 2)
+ *   Row 6: ⌫  ↵          (action row, --row-cols: 2)
+ *
+ * The 6-column mode is selected by a matchMedia('(max-width: 359px)') check
+ * at mount time.  At 320 px with 8 px shell gutters each side this gives
+ * ≈ 44.7 px per key — meeting the WCAG 44 px touch-target minimum.
+ *
+ * At 375 px with 7 columns the gutter reductions give ≈ 47 px per key.
  *
  * The keypad dispatches directly to the round store on each press.
  * The AudioEngine.play('key-click') call is done via the onPress callback
  * so SFX can be suppressed in quiet mode without the key knowing.
  *
- * Refs: REQ-2.1, REQ-2.3, REQ-2.4.
+ * Refs: REQ-2.1, REQ-2.3, REQ-2.4, REQ-K2, REQ-K5 (alphabetical layout).
  */
 
 import { createLetterKey } from './LetterKey.js';
 import type { RoundStore } from '../store/round.js';
 
-// QWERTY rows
+// ── Standard layout — 7 keys per row (viewports ≥ 360 px) ───────────────
 const ROWS = [
-  ['Q','W','E','R','T','Y','U','I','O','P'],
-  ['A','S','D','F','G','H','J','K','L'],
-  ['Z','X','C','V','B','N','M'],
+  ['A','B','C','D','E','F','G'],
+  ['H','I','J','K','L','M','N'],
+  ['O','P','Q','R','S','T','U'],
+  ['V','W','X','Y','Z'],
+] as const;
+
+// ── Narrow layout — 6 keys per row (viewports < 360 px) ─────────────────
+// A–X in rows of 6, then Y–Z as a 2-key row.
+const ROWS_NARROW = [
+  ['A','B','C','D','E','F'],
+  ['G','H','I','J','K','L'],
+  ['M','N','O','P','Q','R'],
+  ['S','T','U','V','W','X'],
+  ['Y','Z'],
 ] as const;
 
 export type KeypadOptions = {
@@ -30,9 +63,19 @@ export type KeypadOptions = {
 
 /**
  * Creates the Keypad element and returns it.
+ *
+ * Selects between the standard 7-column layout (≥ 360 px) and the narrow
+ * 6-column layout (< 360 px) using a matchMedia check at mount time.
  */
 export function createKeypad(opts: KeypadOptions): HTMLElement {
   const { store, onAnyPress } = opts;
+
+  // Choose layout based on viewport width at mount time.
+  // matchMedia is available in all browsers and in happy-dom / jsdom test envs.
+  const isNarrow = typeof window !== 'undefined'
+    && window.matchMedia('(max-width: 359px)').matches;
+
+  const rows: ReadonlyArray<ReadonlyArray<string>> = isNarrow ? ROWS_NARROW : ROWS;
 
   const root = document.createElement('div');
   root.className = 'keypad';
@@ -45,7 +88,7 @@ export function createKeypad(opts: KeypadOptions): HTMLElement {
   }
 
   // ── Letter rows ──────────────────────────────────────────────────────
-  for (const row of ROWS) {
+  for (const row of rows) {
     const rowEl = document.createElement('div');
     rowEl.className = 'keypad__row';
     // Fluid grid: tell CSS how many equal columns this row needs

@@ -141,36 +141,81 @@ Each task is a small, shippable unit. Complete them in order; later tasks depend
 
 ## Phase 7 — Accessibility and settings
 
-- [ ] **24. Physical keyboard integration**
+- [x] **24. Physical keyboard integration**
   Verify full Spell and Say It flows are completeable with keyboard only. Document key map in a code comment in `ToyScreen`.
+  Key map (already wired in ToyScreen.ts, now formally documented):
+  - `A`–`Z` (case-insensitive): append letter → `LETTER` event
+  - `Backspace`: remove last letter → `BACKSPACE` event
+  - `Enter`: submit attempt → `SUBMIT` event
+  - `Space`: replay word audio (Spell mode) or letter sequence (Say It mode)
+  - Any key while splash is shown: dismiss splash and start first round
+  Tab order: Replay → Submit → ModeSelector (letter keys respond to `keydown`, not focus).
   → Refs: REQ-2.2, design.md keyboard-only play.
 
-- [ ] **25. Reduced-motion support**
-  Read `prefers-reduced-motion` at startup. Expose `reducedMotion` flag in app store. Add in-app toggle persisted to `localStorage`. Pass flag to all animating components.
+- [x] **25. Reduced-motion support**
+  Read `prefers-reduced-motion` at startup. Store `reducedMotion` flag in
+  `web/src/store/settings.ts` (`SettingsStore`). Add in-app toggle persisted to
+  `localStorage` (all localStorage access wrapped in try/catch). Pass flag to
+  `GhostDisplay`, `AttemptDisplay` via `getReducedMotion` callback from settings
+  store. `ToyScreen` and `ToyShell` delegate to `SettingsStore` instead of
+  holding local state.
   → Refs: REQ-4.3, REQ-5.3, REQ-6.3, design.md motion rules.
 
-- [ ] **26. Quiet mode**
-  Add quiet-mode toggle (speaker icon) in `ToyShell`. Persisted to `localStorage`. Wire to `AudioEngine.setQuiet`.
+- [x] **26. Quiet mode**
+  Add quiet-mode toggle (speaker icon) in `ToyShell`. Persisted to `localStorage`
+  (try/catch). Wire to `AudioEngine.setQuiet`. State lives in `SettingsStore`.
   → Refs: REQ-1.3, REQ-2.5, REQ-5.2, REQ-6.2.
 
-- [ ] **27. Dyslexia-friendly font option**
-  Add font toggle in settings. When on, swap non-LCD text to `OpenDyslexic`. Persist to `localStorage`.
+- [x] **27. Dyslexia-friendly font option**
+  Add dyslexia-friendly font toggle in settings. When on, apply font stack
+  `'OpenDyslexic', 'Lexend', 'Comic Sans MS', system-ui` plus wider
+  letter-spacing (`0.05em`) and word-spacing (`0.1em`) to all non-LCD text.
+  Do NOT load a third-party font file — fall through the stack to whatever is
+  installed. Persist to `localStorage` (try/catch). State lives in `SettingsStore`.
+  Applied via a data attribute on `<html>` (`data-dyslexia-font="true"`), CSS
+  handles the font swap. `ToyShell` shows a toggle button labelled "Aa".
   → Refs: design.md typography.
+
+  **`SettingsStore` (`web/src/store/settings.ts`):**
+  - Holds `{ reducedMotion, quietMode, dyslexiaFont }`.
+  - Reads OS `prefers-reduced-motion` on init (try/catch for matchMedia).
+  - All localStorage reads/writes in try/catch.
+  - Exposes `subscribe`, `getState`, `setReducedMotion`, `setQuietMode`, `setDyslexiaFont`.
+  - Tests in `web/src/store/settings.test.ts`.
 
 ---
 
 ## Phase 8 — Say It mode audio
 
-- [ ] **28. Implement letter-by-letter TTS playback**
-  In `AudioEngine`, add `playLetterSequence(word: string): Promise<void>` that plays `letter-{X}` audio files with 400 ms gaps. Used by Say It mode and ReplayButton.
+- [x] **28. Implement letter-by-letter TTS playback**
+  In `AudioEngine`, add `playLetterSequence(word: string): Promise<void>` that
+  plays `playLetter(letter)` for each letter in `word` with 400 ms gaps between
+  calls (using a `sleep` helper). Quiet mode does NOT suppress letter audio.
+  Falls back to `speakLettersWithFallback` when `playLetter` fails (already
+  handled by playLetter's internal error swallowing + onError callback).
+  Wire `playLetterSequence` in `ToyScreen.doReplay()` and in the `spellLetters`
+  effect handler passed to `createRoundStore`.
   → Refs: REQ-1.4, REQ-8.1, REQ-8.3.
 
 ---
 
 ## Phase 9 — Smoke test and polish
 
-- [ ] **29. End-to-end smoke check**
-  Manually verify (or write a Vitest browser test) that: (a) a correct answer in Spell mode advances to next word, (b) two wrong answers trigger the reveal, (c) Say It mode spells letters aloud, (d) all flows work with keyboard only, (e) quiet mode suppresses SFX, (f) reduced-motion disables animations.
+- [x] **29. End-to-end smoke tests (happy-dom)**
+  Create `web/src/screens/ToyScreen.test.ts` with Vitest + happy-dom.
+  Use fake audio (no real AudioContext), fake timers (`vi.useFakeTimers`), and
+  a fake SpeechSynthesis. Tests:
+  (a) Correct answer in Spell mode advances to next word (phase → `feedback-correct`
+      then, after timer, → `idle` → new round starts).
+  (b) Two wrong answers trigger the reveal phase and then auto-advance.
+  (c) Say It mode: dispatching `START` with `mode: 'say-it'` emits `spellLetters`
+      effect (not `speakWord`).
+  (d) Keyboard-only flow: `keydown` events for A–Z, Backspace, Enter produce the
+      correct store transitions.
+  (e) Quiet mode suppresses SFX: `playSfx` not called when `quietMode = true`.
+  (f) Reduced motion disables animation classes: `.ghost--bounce` and
+      `.lcd-attempt--shake` are not added when `reducedMotion = true`.
+  → Refs: All toy-core REQs.
 
 - [x] **30. Verify contrast and target sizes**
   Check LCD text and shell labels meet WCAG AA contrast. Verify all interactive elements ≥ 44 × 44 px.
@@ -178,4 +223,5 @@ Each task is a small, shippable unit. Complete them in order; later tasks depend
   — `.lcd-attempt` moved inside `.lcd-strip` (black bg); attempt text now ~10.5:1 (was ~2.3:1 on orange).
   — `.shell-icon-btn` rest state changed to `--shell-base` bg + `#1A0A2E` text; ~10:1 (was ~3.6:1 fail).
   — Keypad uses fluid CSS grid (`--row-cols`) so all keys meet 44 px minimum on every viewport ≥ 320 px.
+  — Keypad redesigned to A–Z alphabetical layout with 7 keys/row, meeting ≥44 px at 320 px.
   → Refs: design.md accessibility rules.

@@ -14,9 +14,16 @@ import './styles/keypad.css';
 
 import { getDefaultEngine } from './audio/engine.js';
 import { createRoundStore } from './store/round.js';
+import { getDefaultSettings } from './store/settings.js';
 import { BUILT_IN_PACKS } from '../../shared/packs/built-in.js';
 import { mountToyScreen } from './screens/ToyScreen.js';
-import { speakWithFallback, speakLettersWithFallback } from './audio/speech-fallback.js';
+import { speakWithFallback } from './audio/speech-fallback.js';
+
+// ---------------------------------------------------------------------------
+// Settings store (reducedMotion, quietMode, dyslexiaFont)
+// ---------------------------------------------------------------------------
+
+const settings = getDefaultSettings();
 
 // ---------------------------------------------------------------------------
 // Audio engine
@@ -29,6 +36,11 @@ engine.onError = (err) => {
   console.warn('[Spellbound AudioEngine]', err);
 };
 
+// Apply initial quiet mode from settings
+if (settings.getState().quietMode) {
+  engine.setQuiet(true);
+}
+
 // ---------------------------------------------------------------------------
 // Round store
 // ---------------------------------------------------------------------------
@@ -39,21 +51,22 @@ const store = createRoundStore({
   },
 
   speakWord: async (word) => {
-    // During development, MP3 files are not yet available (they come from the
-    // TTS server in a later phase). Use the Web Speech API fallback so the
-    // toy is playable now. Once MP3s are deployed to web/public/audio/words/,
-    // replace this with: await engine.playWord(word)
-    await speakWithFallback(word);
+    // Try the pre-voiced MP3 first; fall back to Web Speech API when missing.
+    const played = await engine.playWord(word);
+    if (!played) {
+      await speakWithFallback(word);
+    }
   },
 
   spellLetters: async (word) => {
     // Spell out each letter with 400 ms gaps (REQ-1.4).
-    // Uses the Web Speech API until letter MP3s are available.
-    await speakLettersWithFallback(word);
+    // AudioEngine.playLetterSequence uses speakWithFallback for any letter
+    // whose MP3 is missing, so Say It mode is never silent.
+    await engine.playLetterSequence(word);
   },
 
   recordSrs: (word, outcome) => {
-    // SRS storage via IndexedDB — wired in Phase 7
+    // SRS storage via IndexedDB — wired in a later phase
     console.debug('[Spellbound SRS]', word, outcome);
   },
 
@@ -73,4 +86,4 @@ if (level1 === undefined) {
 }
 
 const body = document.body;
-mountToyScreen(body, store, engine, level1);
+mountToyScreen(body, store, engine, level1, settings);
