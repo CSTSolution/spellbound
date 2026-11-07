@@ -119,3 +119,52 @@ describe('createKeypad', () => {
     expect(pressSpy).toHaveBeenCalledOnce();
   });
 });
+
+// ---------------------------------------------------------------------------
+// Regression tests — Bug 1 (layout): keypad must use fluid --row-cols grid
+// ---------------------------------------------------------------------------
+
+describe('Keypad fluid layout regression (Bug 1 — mobile overflow)', () => {
+  it('every .keypad__row has --row-cols set as an inline custom property', () => {
+    const store = createRoundStore(makeHandlers());
+    const el = createKeypad({ store, onAnyPress: () => {} });
+
+    const rows = Array.from(el.querySelectorAll('.keypad__row'));
+    expect(rows.length).toBeGreaterThan(0);
+
+    for (const row of rows) {
+      const htmlRow = row as HTMLElement;
+      // style.getPropertyValue returns the raw value set by setProperty
+      const rowCols = htmlRow.style.getPropertyValue('--row-cols');
+      expect(rowCols, `Expected --row-cols on row with ${htmlRow.children.length} children`).toBeTruthy();
+      const n = parseInt(rowCols, 10);
+      expect(Number.isFinite(n)).toBe(true);
+      // Must match the actual number of child keys
+      expect(n).toBe(htmlRow.children.length);
+    }
+  });
+
+  it('QWERTY rows 1, 2, 3 have --row-cols matching key counts (10, 9, 7)', () => {
+    const store = createRoundStore(makeHandlers());
+    const el = createKeypad({ store, onAnyPress: () => {} });
+
+    const rows = Array.from(el.querySelectorAll('.keypad__row')) as HTMLElement[];
+    // First 3 rows are the QWERTY rows
+    const expectedCols = [10, 9, 7];
+    for (let i = 0; i < expectedCols.length; i++) {
+      const row = rows[i] as HTMLElement;
+      const rowCols = parseInt(row.style.getPropertyValue('--row-cols'), 10);
+      expect(rowCols).toBe(expectedCols[i]);
+    }
+  });
+
+  it('bottom row (backspace + submit) has --row-cols of 2', () => {
+    const store = createRoundStore(makeHandlers());
+    const el = createKeypad({ store, onAnyPress: () => {} });
+
+    const rows = Array.from(el.querySelectorAll('.keypad__row')) as HTMLElement[];
+    const bottomRow = rows[rows.length - 1] as HTMLElement;
+    const rowCols = parseInt(bottomRow.style.getPropertyValue('--row-cols'), 10);
+    expect(rowCols).toBe(2);
+  });
+});

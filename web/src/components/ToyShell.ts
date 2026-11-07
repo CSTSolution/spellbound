@@ -102,13 +102,17 @@ export function createToyShell(opts: ToyShellOptions): ToyShellHandle {
   settingsRow.append(quietBtn, motionBtn);
 
   // ── Sub-components ─────────────────────────────────────────────────────
+  // Create attempt display first so it can be mounted inside the LCD strip
+  // (GhostDisplay root = .lcd-strip). This is the contrast fix: the attempt
+  // element lives on the black LCD background instead of the orange shell.
+  const attemptDisplay = createAttemptDisplay({ store, getReducedMotion });
+
   const ghostHandle = createGhostDisplay({
     store,
     getReducedMotion,
     getRevealLetters,
+    attemptEl: attemptDisplay,
   });
-
-  const attemptDisplay = createAttemptDisplay({ store, getReducedMotion });
 
   const replayBtn = createReplayButton({ store, onReplay });
 
@@ -120,7 +124,9 @@ export function createToyShell(opts: ToyShellOptions): ToyShellHandle {
   });
 
   // ── Assemble ───────────────────────────────────────────────────────────
-  shell.append(settingsRow, ghostHandle.element, attemptDisplay, replayBtn, keypad);
+  // attemptDisplay is already inside ghostHandle.element (.lcd-strip).
+  // Do not append it again at the shell level.
+  shell.append(settingsRow, ghostHandle.element, replayBtn, keypad);
 
   updateSettingButtons();
 

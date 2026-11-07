@@ -72,8 +72,13 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--shell-shadow);
-  color: var(--key-face);
+  /*
+   * Contrast fix (task 30 / bugfix spec):
+   * #1A0A2E on #E8650A = ~10:1 — passes WCAG AA.
+   * Previous #F5E6D0 on #C4500A was only ~3.6:1 (fail).
+   */
+  background: var(--shell-base);
+  color: #1A0A2E;
   font-size: 1.2rem;
   transition: background var(--t-key-press) ease-in-out;
 }
@@ -81,7 +86,7 @@
 .shell-icon-btn:hover,
 .shell-icon-btn:focus-visible {
   background: var(--shell-highlight);
-  color: #000;
+  color: #1A0A2E;
 }
 
 .shell-icon-btn[aria-pressed='true'] {

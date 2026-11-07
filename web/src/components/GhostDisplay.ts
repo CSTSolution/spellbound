@@ -145,6 +145,12 @@ export type GhostDisplayOptions = {
    * as the reveal animation progresses (managed by ToyScreen).
    */
   getRevealLetters: () => string[];
+  /**
+   * The AttemptDisplay element to mount inside the LCD strip.
+   * Placing it here gives it the black LCD background and therefore
+   * the AA contrast required by design.md.
+   */
+  attemptEl?: HTMLElement;
 };
 
 export type GhostDisplayHandle = {
@@ -162,7 +168,7 @@ export type GhostDisplayHandle = {
  * Returns a handle with the root element and a `triggerRevealUpdate` method.
  */
 export function createGhostDisplay(opts: GhostDisplayOptions): GhostDisplayHandle {
-  const { store, getReducedMotion, getRevealLetters } = opts;
+  const { store, getReducedMotion, getRevealLetters, attemptEl } = opts;
 
   // ── Root: the LCD strip ────────────────────────────────────────────────
   const root = document.createElement('div');
@@ -186,6 +192,12 @@ export function createGhostDisplay(opts: GhostDisplayOptions): GhostDisplayHandl
   revealEl.setAttribute('aria-label', '');
 
   root.append(ghostWrapper, msgEl, revealEl);
+  // Mount the attempt element inside the LCD strip so it gets the black
+  // background and AA contrast. If no attempt element is provided the strip
+  // still renders correctly (used in unit tests that only test GhostDisplay).
+  if (attemptEl !== undefined) {
+    root.appendChild(attemptEl);
+  }
 
   // ── Render helper ──────────────────────────────────────────────────────
   let prevPhase = '';

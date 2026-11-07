@@ -1,32 +1,43 @@
 /**
  * keypad.css — Chunky key styles for the on-screen keypad.
+ *
+ * Layout: each .keypad__row is a CSS Grid with N equal 1fr columns.
+ * Keypad.ts writes --row-cols on every row element so this file does not
+ * need to know QWERTY row lengths.  Keys fill their grid cell and scale
+ * fluidly from 320 px upward with no horizontal overflow.
+ *
+ * Touch targets: min-height 44 px (WCAG AA) on all viewports;
+ * raised to 48 px (design.md keypad rule) on viewports ≥ 480 px.
  */
 
-/* ── Keypad layout ────────────────────────────────────────────────────── */
+/* ── Keypad container ─────────────────────────────────────────────────── */
 .keypad {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: var(--space-xs);
+  align-items: stretch;   /* rows fill container width */
+  gap: clamp(2px, 0.5vw, var(--space-xs));
+  width: 100%;
 }
 
+/* ── Row: fluid equal-width grid ──────────────────────────────────────── */
 .keypad__row {
-  display: flex;
-  gap: var(--space-xs);
-  justify-content: center;
-  flex-wrap: nowrap;
+  display: grid;
+  /* --row-cols is set inline by Keypad.ts (e.g. 10, 9, 7, 2) */
+  grid-template-columns: repeat(var(--row-cols, 10), 1fr);
+  gap: clamp(2px, 0.5vw, var(--space-xs));
+  width: 100%;
+  justify-items: stretch;
 }
 
 /* ── Individual key ───────────────────────────────────────────────────── */
 .key {
-  width: var(--key-size);
-  height: var(--key-size);
-  min-width: 3rem;   /* 48 px */
-  min-height: 3rem;  /* 48 px */
+  /* Width is controlled by the 1fr grid cell — do not set a fixed width */
+  width: 100%;
+  min-height: 44px;   /* WCAG AA minimum touch target on all viewports */
   border-radius: var(--key-radius);
 
   font-family: var(--font-ui);
-  font-size: 1rem;
+  font-size: clamp(0.75rem, 2.2vw, 1rem);
   font-weight: 700;
   color: var(--key-text);
   text-transform: uppercase;
@@ -48,6 +59,13 @@
     background var(--t-key-press) ease-in-out;
 }
 
+/* Raise to design.md's 48 px minimum for the on-screen keypad on wider screens */
+@media (min-width: 480px) {
+  .key {
+    min-height: 48px;
+  }
+}
+
 /* Press state: translateY 2 px + shadow shrink */
 .key.pressed,
 .key:active {
@@ -65,18 +83,7 @@
 }
 
 /* ── Wide keys (backspace, submit) ─────────────────────────────────────── */
+/* Width comes from the 1fr grid; .key--wide only adjusts icon font size */
 .key--wide {
-  width: calc(var(--key-size) * 1.7);
-  font-size: 0.8rem;
-}
-
-/* ── Responsive: shrink keys on very small viewports ───────────────────── */
-@media (max-width: 360px) {
-  :root {
-    --key-size: 2.6rem;
-  }
-
-  .key {
-    font-size: 0.85rem;
-  }
+  font-size: clamp(0.7rem, 2vw, 0.875rem);
 }

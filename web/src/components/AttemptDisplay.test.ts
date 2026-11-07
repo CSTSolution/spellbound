@@ -6,6 +6,8 @@ import { describe, it, expect, vi } from 'vitest';
 import { createAttemptDisplay } from './AttemptDisplay.js';
 import { createRoundStore } from '../store/round.js';
 import type { EffectHandlers } from '../store/round.js';
+import { createToyShell } from './ToyShell.js';
+import type { AudioEngine } from '../audio/engine.js';
 
 function makeHandlers(): EffectHandlers {
   return {
@@ -15,6 +17,17 @@ function makeHandlers(): EffectHandlers {
     recordSrs: vi.fn(),
     scheduleTimer: vi.fn().mockReturnValue(() => {}),
   };
+}
+
+/** Minimal AudioEngine stub — only the methods ToyShell calls. */
+function makeEngine(): AudioEngine {
+  return {
+    play: vi.fn(),
+    playWord: vi.fn().mockResolvedValue(undefined),
+    playLetter: vi.fn().mockResolvedValue(undefined),
+    setQuiet: vi.fn(),
+    preload: vi.fn(),
+  } as unknown as AudioEngine;
 }
 
 describe('createAttemptDisplay', () => {
@@ -121,5 +134,42 @@ describe('createAttemptDisplay', () => {
 
     expect(store.getState().phase).toBe('feedback-correct');
     expect(el.textContent).toContain('CAT');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Regression tests — Bug 2 (contrast): attempt must be inside .lcd-strip
+// ---------------------------------------------------------------------------
+
+describe('AttemptDisplay placement regression (Bug 2 — contrast)', () => {
+  it('.lcd-attempt is a descendant of .lcd-strip when mounted via ToyShell', () => {
+    const store = createRoundStore(makeHandlers());
+    const engine = makeEngine();
+
+    const shellHandle = createToyShell({
+      store,
+      engine,
+      getReducedMotion: () => false,
+      setReducedMotion: vi.fn(),
+      getQuietMode: () => false,
+      setQuietMode: vi.fn(),
+      onReplay: vi.fn(),
+      getRevealLetters: () => [],
+    });
+
+    document.body.appendChild(shellHandle.element);
+
+    // The .lcd-attempt element must be INSIDE .lcd-strip so it gets the
+    // black background and therefore AA contrast (design.md rule 1).
+    const attemptInsideLcd = shellHandle.element.querySelector('.lcd-strip .lcd-attempt');
+    expect(attemptInsideLcd).not.toBeNull();
+
+    // Confirm it is NOT a direct child of .toy-shell (i.e. not on the orange shell)
+    const attemptDirectChild = Array.from(
+      shellHandle.element.children,
+    ).find((c) => c.classList.contains('lcd-attempt'));
+    expect(attemptDirectChild).toBeUndefined();
+
+    document.body.removeChild(shellHandle.element);
   });
 });

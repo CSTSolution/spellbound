@@ -48,6 +48,8 @@ export function createKeypad(opts: KeypadOptions): HTMLElement {
   for (const row of ROWS) {
     const rowEl = document.createElement('div');
     rowEl.className = 'keypad__row';
+    // Fluid grid: tell CSS how many equal columns this row needs
+    rowEl.style.setProperty('--row-cols', String(row.length));
 
     for (const letter of row) {
       const key = createLetterKey({ letter, onPress: handleLetter });
@@ -60,6 +62,8 @@ export function createKeypad(opts: KeypadOptions): HTMLElement {
   // ── Bottom row: Backspace + Submit ───────────────────────────────────
   const bottomRow = document.createElement('div');
   bottomRow.className = 'keypad__row';
+  // Two equal columns for backspace and submit
+  bottomRow.style.setProperty('--row-cols', '2');
 
   const backspaceBtn = document.createElement('button');
   backspaceBtn.type = 'button';

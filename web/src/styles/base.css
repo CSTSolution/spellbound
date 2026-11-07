@@ -26,7 +26,8 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  overflow: hidden;
+  overflow-x: hidden; /* prevent horizontal scroll from any layout overflow */
+  overflow-y: auto;
 }
 
 /* Dyslexia-friendly font swap — activated by data-dyslexia="true" on <html> */

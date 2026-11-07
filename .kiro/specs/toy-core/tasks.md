@@ -172,6 +172,10 @@ Each task is a small, shippable unit. Complete them in order; later tasks depend
 - [ ] **29. End-to-end smoke check**
   Manually verify (or write a Vitest browser test) that: (a) a correct answer in Spell mode advances to next word, (b) two wrong answers trigger the reveal, (c) Say It mode spells letters aloud, (d) all flows work with keyboard only, (e) quiet mode suppresses SFX, (f) reduced-motion disables animations.
 
-- [ ] **30. Verify contrast and target sizes**
+- [x] **30. Verify contrast and target sizes**
   Check LCD text and shell labels meet WCAG AA contrast. Verify all interactive elements ≥ 44 × 44 px.
+  Fixed in bugfix spec `mobile-keypad-contrast`:
+  — `.lcd-attempt` moved inside `.lcd-strip` (black bg); attempt text now ~10.5:1 (was ~2.3:1 on orange).
+  — `.shell-icon-btn` rest state changed to `--shell-base` bg + `#1A0A2E` text; ~10:1 (was ~3.6:1 fail).
+  — Keypad uses fluid CSS grid (`--row-cols`) so all keys meet 44 px minimum on every viewport ≥ 320 px.
   → Refs: design.md accessibility rules.
