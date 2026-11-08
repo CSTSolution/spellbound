@@ -182,4 +182,20 @@ How Kiro was used while building Spellbound. This feeds the submission write-up,
   - The downscale counts toward the busy messages but not toward the 45 s deadline.
 - **Tests:** fake-timer tests for the deadline, the messages and the screen, plus a fast-check property: for any response time from 0 to 60 s the outcome is words below 45 s and timeout from 45 s, and no timers remain.
 - **Side effect to know about:** the screen test's `flush()` helper ran every pending timer, which would now fire the busy timers early. It was changed to settle promises without moving the clock.
-- **Not run yet:** Kiro cannot run commands, so type-check and tests are for a human to run (`npm run typecheck && npm test`).
+- **Checked by Claude:** type-check clean, 658 tests pass, build OK.
+
+## 2026-11-08: feature spec `practice-engine` (practice that adapts)
+- **Spec first:** Kiro wrote `.kiro/specs/practice-engine/` (requirements with EARS criteria `PRAC-n.m`, design with properties P1–P15, 17 tasks) from a short brief, before any code. It raised its own open questions (wait for saved cards or not, word case in keys, where "reset progress" goes); we kept its defaults.
+- **What it does:**
+  - One card per (pack, word) in IndexedDB (`spellbound` → `cards`), holding only the pack id, the word, numbers and timestamps. If IndexedDB is missing, throws or is blocked, a memory store takes over, and play never waits more than 500 ms for saved cards.
+  - Day-based spaced repetition from `srs.ts`, plus an in-session return: a missed word comes back 2–4 words later in the same session.
+  - A pure `chooseNextWord`, in this order: (0) fairness, (a) in-session returns, (b) cards due by the clock, most overdue first, (c) new words, (d) the soonest-due card. It never repeats the last word.
+  - A pure `classifyCard` (new, learning, tricky, mastered) for the parent view.
+  - Deleting a custom pack deletes its cards.
+- **Property-based testing earned its keep:** at the first checkpoint, 757 of 759 tests passed. The two failures were P4, "no word starves": fast-check found a 6-word pack where one word was never picked in 180 turns. Kiro had warned this could happen. The fix went into the design rather than the test: a fairness rule guarantees every word is picked at least once in any window of 3n + 4 picks. The trade-off is written down: a missed word's return can be delayed by fairness picks, but never by more than n + 4. P4 became adversarial (arbitrary answers, always-miss, clock jumps up to 30 days), and the counterexample is now a regression test.
+- **Result:** type-check clean, **806 tests pass**, repeated 5 times with no flakes; build OK.
+- **Browser check (task 15):**
+  - Level 1, every answer missed on purpose: dog, cat, hop, big, cat, dog, big. Every missed word came back within 5 picks.
+  - The cards were in IndexedDB with interval 1 day and lower ease, and they survived a reload. No console errors.
+  - The private-window fallback and custom-pack cleanup are covered by unit tests, not checked by hand.
+- **Small follow-up:** ease values drift in floating point (2.0999… after two misses). Round them before the parent view relies on the 2.0 "tricky" cutoff.

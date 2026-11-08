@@ -3,7 +3,8 @@
  *
  * Responsibilities:
  *  1. Manages the splash screen (audio-unlock before first round).
- *  2. Picks the next word from the selected pack, avoiding repeats.
+ *  2. Asks the practice engine for the next word of the selected pack
+ *     (missed words come back soon; the pack's cards are loaded first).
  *  3. Attaches the window keydown listener (A–Z, Backspace, Enter, Space).
  *  4. Wires the correct, miss, and reveal feedback flows (Phase 6).
  *  5. Manages reveal letter-by-letter stagger (120 ms apart).
@@ -28,6 +29,7 @@
  */
 
 import type { RoundStore } from '../store/round.js';
+import type { PracticeEngine } from '../store/practice.js';
 import type { AudioEngine } from '../audio/engine.js';
 import type { SettingsStore } from '../store/settings.js';
 import type { WordEntry, WordPack } from '../../../shared/types/index.js';
@@ -35,22 +37,6 @@ import { createToyShell } from '../components/ToyShell.js';
 import type { ToyShellHandle } from '../components/ToyShell.js';
 import { createModeSelector } from '../components/ModeSelector.js';
 import { speakWithFallback, speakLettersWithFallback, hasSpeechVoice } from '../audio/speech-fallback.js';
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-/** Pick a random element from `arr`, avoiding `last` if possible. */
-function pickNextWord(arr: readonly WordEntry[], last: WordEntry | null): WordEntry {
-  if (arr.length === 0) throw new Error('Word pack is empty');
-  if (arr.length === 1) return arr[0] as WordEntry;
-  const candidates = last !== null
-    ? arr.filter((e) => e.word !== last.word)
-    : [...arr];
-  const pool = candidates.length > 0 ? candidates : [...arr];
-  const idx = Math.floor(Math.random() * pool.length);
-  return pool[idx] as WordEntry;
-}
 
 // ---------------------------------------------------------------------------
 // ToyScreen options
@@ -61,6 +47,7 @@ export type ToyScreenOptions = {
   engine: AudioEngine;
   pack: WordPack;
   settings: SettingsStore;
+  practice: PracticeEngine;
 };
 
 /** Optional mount settings. */
@@ -83,6 +70,7 @@ export function mountToyScreen(
   engine: AudioEngine,
   pack: WordPack,
   settings: SettingsStore,
+  practice: PracticeEngine,
   mountOptions: ToyScreenMountOptions = {},
 ): () => void {
   const showSplash = mountOptions.showSplash ?? true;
@@ -162,7 +150,15 @@ export function mountToyScreen(
 
   // ── Start a new round ──────────────────────────────────────────────────
   function startNextRound(): void {
-    const entry = pickNextWord(pack.words, lastWord);
+    // The practice engine chooses the word (returns, due cards, new words).
+    // `null` means an empty list: there is no round to start.
+    const word = practice.next(
+      pack.words.map((e) => e.word),
+      lastWord?.word ?? null,
+    );
+    if (word === null) return;
+    const entry = pack.words.find((e) => e.word === word) ?? pack.words[0];
+    if (entry === undefined) return;
     lastWord = entry;
     revealLetters = [];
     clearRevealTimers();
@@ -259,12 +255,20 @@ export function mountToyScreen(
 
   // ── Audio unlock + first round ─────────────────────────────────────────
   let started = false;
+  let tornDown = false;
 
   function handleStart(): void {
     if (started) return;
     started = true;
     splash.remove();
-    startNextRound();
+    // Load this pack's cards (at most 500 ms, never rejects) before the first pick.
+    void practice
+      .loadPack(pack.id)
+      .catch(() => undefined)
+      .then(() => {
+        if (tornDown) return;
+        startNextRound();
+      });
   }
 
   // ── Global keyboard listener ───────────────────────────────────────────
@@ -348,6 +352,7 @@ export function mountToyScreen(
 
   // ── Teardown ───────────────────────────────────────────────────────────
   function teardown(): void {
+    tornDown = true;
     window.removeEventListener('keydown', handleKeyDown);
     splash.removeEventListener('click', handleStart);
     splash.removeEventListener('keydown', handleSplashKey);

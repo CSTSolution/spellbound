@@ -36,12 +36,16 @@ Rules for every task: TypeScript strict, no `any`, named exports only, `kebab-ca
   Add a small test helper in `practice.test.ts` (not exported) that simulates a child: pick, answer, update the card and session exactly as the engine will (`applyOutcome`, `afterPick`, `afterMiss`, `afterCorrect`), advance a fake clock. Use it for P1 and P4. Include the case of a pack of 2 words where one word is always missed.
   → Refs: PRAC-1.8, PRAC-2.7, PRAC-3.8. Properties: P1, P4.
 
+- [x] **5a. Strict fairness (rework after checkpoint 7)**
+  The checkpoint found that rules (a) to (d) alone starve a word (P4 failed). Add rule (0) as in `design.md` 4.1 and D13 to D15: `lastPicks` in `SrsSession`, `afterPick(s, word)`, `fairnessWindow`, `overdueWord`, and the first step of `chooseNextWord`. Rewrite P4 as an adversarial window test (exact bound K = 3n + 4), add P15, make P1 count fairness picks, restrict P7 to early sessions. The earlier seeded P4 tests stay as unit tests.
+  → Refs: PRAC-2.7, PRAC-3.2, PRAC-3.8 to 3.10. Properties: P1, P4, P6, P7, P15.
+
 - [x] **6. Implement `classifyCard`**
   Create `shared/logic/mastery.ts` with `Mastery`, the constants, and `classifyCard` as in `design.md` 4.2. Import `DAY_MS` from `srs.ts`.
   Tests `mastery.test.ts`: unit tests for each label and the boundaries (exactly 7 days, ease 2.0 and 1.99, streak 2 and 3, `intervalDays` 0, `lastMissedAt` absent / 0 / future, `undefined`). Property P8 with a reference implementation written from PRAC-4.2 to 4.5, not copied from the code.
   → Refs: PRAC-4.1 to 4.7. Properties: P8.
 
-- [ ] **7. Checkpoint: shared logic**
+- [x] **7. Checkpoint: shared logic**
   Human runs `npm run typecheck` and `npx vitest --run`, sends any failures. Do not start phase 2 until this is green.
 
 ---
@@ -63,29 +67,29 @@ Rules for every task: TypeScript strict, no `any`, named exports only, `kebab-ca
   Tests `card-store-fallback.test.ts`: primary `null`; primary that rejects on the first load; on the first save; on delete; primary that works (no switch). Property P12 (store part).
   → Refs: PRAC-5.4, 5.7. Properties: P12.
 
-- [ ] **11. Checkpoint: storage**
+- [x] **11. Checkpoint: storage**
   Human runs `npm run typecheck` and `npx vitest --run`, sends any failures.
 
 ---
 
 ## Phase 3 — Engine and wiring (in `web/`)
 
-- [ ] **12. Implement the engine**
-  Create `web/src/store/practice.ts` with `createPracticeEngine` as in `design.md` 5. Read `web/src/lib/clock.ts` first and use its real `Clock` shape. The 500 ms load limit is `loadTimeoutMs`, a `setTimeout` race, so tests can use fake timers. Never throw or reject from any method. Clear `lastPick` after a result. Keep `packSize` from the last `next` call.
+- [x] **12. Implement the engine**
+  Create `web/src/store/practice.ts` with `createPracticeEngine` as in `design.md` 5. Read `web/src/lib/clock.ts` first and use its real `Clock` shape (timers only, so the engine also takes a `now` function). The 500 ms load limit is `loadTimeoutMs`, a `clock.setTimeout` race, so tests can drive it by hand. Never throw or reject from any method. Clear `lastPick` after a result. Keep `packSize` from the last `next` call.
   Tests `practice.test.ts` (in `web/src/store/`): with the memory store and a fake clock and a seeded random: new word then correct creates a card with interval 1; missed returns within 5 picks (pack of 6); `loadPack` fills cards; load slower than the limit gives no cards and play works; late load result ignored; stale `record` ignored after a pack change; `deletePack` of the current pack clears state; write that rejects or throws does not break `record`. Properties P12 (engine part), P14.
   → Refs: PRAC-1.1 to 1.4, 2.1 to 2.6, 5.7, 5.8, 6.3, 6.4, 6.5. Properties: P12, P14.
 
-- [ ] **13. Wire `main.ts`**
-  In `web/src/main.ts`: build the stores (IndexedDB inside try/catch → fallback → memory), build the engine with `defaultClock` and `Math.random`, replace the `recordSrs` stub with `engine.record`, and wrap the custom pack store's `remove` so it also calls `engine.deletePack(id)`. Pass the engine to `ToyScreen`. Do not change what the pack store does on its own.
-  Tests: extend an existing `main`/wiring test if one exists; otherwise a small test that removing a custom pack calls `deletePack` on a fake store. Keep it free of IndexedDB.
+- [x] **13. Wire `main.ts`**
+  In `web/src/main.ts`: build the stores (IndexedDB inside try/catch → fallback → memory, in `card-store-default.ts`), build the engine with `defaultClock`, `Date.now` and `Math.random`, replace the `recordSrs` stub with `practice.record`, and wrap the custom pack store (`withCardCleanup` in `custom-pack-cleanup.ts`) so `remove` also calls `practice.deletePack(id)`. Pass the engine to `ToyScreen`. Do not change what the pack store does on its own.
+  Tests: `custom-pack-cleanup.test.ts` (removing a pack calls `deletePack` on a fake cleaner; the default card store works with no factory, a throwing factory and a factory that fails to open). Free of IndexedDB. `main.ts` itself is a composition root with no existing test.
   → Refs: PRAC-6.1, 6.4, PRAC-8.2.
 
-- [ ] **14. Wire `ToyScreen`**
+- [x] **14. Wire `ToyScreen`**
   In `web/src/screens/ToyScreen.ts`: add the engine to the deps; on start and on pack change `await engine.loadPack(pack.id)` before the first pick; replace `pickNextWord` with `engine.next`, mapping the word back to its `WordEntry` (fall back to the first entry if not found); delete `pickNextWord` and any unused import. Keep the empty-pack behaviour as it is today.
   Tests: update the existing `ToyScreen` tests that relied on the random pick to use a fake engine; add one test that a pack change calls `loadPack` before the first `next`, and one that a `null` from `next` does not throw.
   → Refs: PRAC-6.2, 6.3, PRAC-3.7.
 
-- [ ] **15. Checkpoint: whole feature**
+- [x] **15. Checkpoint: whole feature**
   Human runs `npm run typecheck` and `npx vitest --run`, sends any failures. Then plays by hand in a browser: miss a word and see it return within 5 words; reload and see that earlier-day cards are still there in DevTools → Application → IndexedDB → `spellbound` → `cards`; open in a private window and see that play still works; delete a custom pack and see its cards go.
   → Refs: PRAC-2.7, 5.2, 5.4, 6.4.
 
@@ -93,10 +97,11 @@ Rules for every task: TypeScript strict, no `any`, named exports only, `kebab-ca
 
 ## Phase 4 — Close out
 
-- [ ] **16. Check the privacy and trademark rules**
+- [x] **16. Check the privacy and trademark rules**
   Search the new files for: `fetch`, `XMLHttpRequest`, `sendBeacon`, `localStorage`, `Math.random` inside `shared/` (should be none), the brand name of the 1978 talking spelling toy (should be none), `fake-indexeddb` outside `*.test.ts` (should be none). Report findings to the human.
   → Refs: PRAC-8.1 to 8.3, PRAC-7.4, PRAC-3.1.
 
-- [ ] **17. Note for the parent view spec**
+- [x] **17. Note for the parent view spec**
   Add one line to the parent view spec's notes (when it exists), or to `docs/` design notes, saying that progress labels come from `classifyCard` and cards from `CardStore.loadPack`. Do not touch `docs/KIRO-LOG.md`.
+  Done in `design.md` section 11 ("Note for the parent view spec"), because that spec does not exist yet.
   → Refs: PRAC-4.7, PRAC-9.1.

@@ -23,12 +23,35 @@ import { createSettingsStore } from '../store/settings.js';
 import { mountToyScreen } from './ToyScreen.js';
 import type { EffectHandlers } from '../store/round.js';
 import type { AudioEngine } from '../audio/engine.js';
+import type { PracticeEngine } from '../store/practice.js';
 import type { WordPack } from '../../../shared/types/index.js';
 import { setSpeechSynthOverride } from '../audio/speech-fallback.js';
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+/**
+ * A fake practice engine: loadPack resolves at once, next takes the first
+ * word that is not the last one (no randomness), record and deletePack do nothing.
+ */
+function makeFakePractice() {
+  return {
+    loadPack: vi.fn((_packId: string): Promise<void> => Promise.resolve()),
+    next: vi.fn(
+      (words: readonly string[], last: string | null): string | null =>
+        words.find((w) => w !== last) ?? words[0] ?? null,
+    ),
+    record: vi.fn(),
+    deletePack: vi.fn(),
+  } satisfies PracticeEngine;
+}
+
+/** Let promise callbacks and pending fake timers run. */
+async function settle(): Promise<void> {
+  for (let i = 0; i < 20; i += 1) await Promise.resolve();
+  await vi.runOnlyPendingTimersAsync();
+}
 
 const TEST_PACK: WordPack = {
   id: 'test',
@@ -106,8 +129,9 @@ function makeRig(opts: {
   };
 
   const store = createRoundStore(handlers);
+  const practice = makeFakePractice();
 
-  const teardown = mountToyScreen(container, store, engine, TEST_PACK, settings);
+  const teardown = mountToyScreen(container, store, engine, TEST_PACK, settings, practice);
 
   /** Dismiss the splash screen so gameplay can start. */
   function start(): void {
@@ -130,6 +154,7 @@ function makeRig(opts: {
     engine,
     settings,
     handlers,
+    practice,
     start,
     beginRound,
     teardown,
@@ -427,7 +452,11 @@ describe('E9 — custom packs and the no-voice fallback', () => {
     kind: 'custom',
   };
 
-  function mountCustom(): { container: HTMLElement; store: ReturnType<typeof createRoundStore>; teardown: () => void } {
+  function mountCustom(practice = makeFakePractice()): {
+    container: HTMLElement;
+    store: ReturnType<typeof createRoundStore>;
+    teardown: () => void;
+  } {
     const container = document.createElement('div');
     document.body.appendChild(container);
     const handlers: EffectHandlers = {
@@ -442,7 +471,9 @@ describe('E9 — custom packs and the no-voice fallback', () => {
     };
     const store = createRoundStore(handlers);
     const settings = createSettingsStore({ getItem: () => null, setItem: () => undefined }, null);
-    const teardown = mountToyScreen(container, store, makeFakeEngine(), CUSTOM_PACK, settings, { showSplash: false });
+    const teardown = mountToyScreen(container, store, makeFakeEngine(), CUSTOM_PACK, settings, practice, {
+      showSplash: false,
+    });
     return { container, store, teardown };
   }
 
@@ -455,8 +486,8 @@ describe('E9 — custom packs and the no-voice fallback', () => {
     vi.stubGlobal('speechSynthesis', undefined);
     const { container, store, teardown } = mountCustom();
     expect(container.querySelector('.splash')).toBeNull();
+    await settle();
     expect(store.getState().target?.word).toBe('ghost');
-    await vi.runOnlyPendingTimersAsync();
     expect(store.getState().phase).toBe('typing');
     for (const ch of 'ghost') store.dispatch({ type: 'LETTER', letter: ch });
     store.dispatch({ type: 'SUBMIT' });
@@ -467,7 +498,7 @@ describe('E9 — custom packs and the no-voice fallback', () => {
   it('no voice API: the word is shown on the LCD and the replay control stays visible; no throw', async () => {
     vi.stubGlobal('speechSynthesis', undefined);
     const { container, store, teardown } = mountCustom();
-    await vi.runOnlyPendingTimersAsync();
+    await settle();
     expect(store.getState().phase).toBe('typing');
     const hint = container.querySelector<HTMLElement>('.lcd-strip .lcd-hint');
     expect(hint?.hidden).toBe(false);
@@ -487,11 +518,141 @@ describe('E9 — custom packs and the no-voice fallback', () => {
 
   it('keys typed while the pack picker (SELECT) has focus do not reach the toy', async () => {
     const { container, store, teardown } = mountCustom();
-    await vi.runOnlyPendingTimersAsync();
+    await settle();
     const select = document.createElement('select');
     container.appendChild(select);
     select.dispatchEvent(new KeyboardEvent('keydown', { key: 'g', bubbles: true }));
     expect(store.getState().attempt).toBe('');
     teardown();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// E10 — The practice engine chooses the words (PRAC-6.2, PRAC-6.3, PRAC-3.7)
+// ---------------------------------------------------------------------------
+
+describe('E10 — practice engine wiring', () => {
+  const PACK_B: WordPack = {
+    id: 'pack-b',
+    title: 'Pack B',
+    ageRange: { min: 6, max: 10 },
+    words: [{ word: 'sun' }, { word: 'moon' }],
+  };
+
+  function mountWith(practice: PracticeEngine, pack: WordPack) {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const store = createRoundStore({
+      playSfx: vi.fn(),
+      speakWord: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
+      spellLetters: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
+      recordSrs: vi.fn(),
+      scheduleTimer: (ms, event, dispatch) => {
+        const id = setTimeout(() => dispatch(event), ms);
+        return () => clearTimeout(id);
+      },
+    });
+    const settings = createSettingsStore({ getItem: () => null, setItem: () => undefined }, null);
+    const teardown = mountToyScreen(container, store, makeFakeEngine(), pack, settings, practice, {
+      showSplash: false,
+    });
+    return { store, teardown };
+  }
+
+  it('a pack change loads the new pack before the first word is chosen', async () => {
+    const log: string[] = [];
+    let release: () => void = () => undefined;
+    const practice: PracticeEngine = {
+      loadPack: (id) => {
+        log.push(`load:${id}`);
+        return new Promise<void>((resolve) => {
+          release = resolve;
+        });
+      },
+      next: (words, last) => {
+        log.push(`next:${words.join(',')}`);
+        return words.find((w) => w !== last) ?? null;
+      },
+      record: () => undefined,
+      deletePack: () => undefined,
+    };
+
+    // The child plays pack A, then changes to pack B (the app mounts the toy again).
+    const a = mountWith(practice, TEST_PACK);
+    await settle();
+    expect(log).toEqual(['load:test']); // nothing is chosen while the cards load
+    release();
+    await settle();
+    expect(log).toEqual(['load:test', 'next:cat,dog,hat']);
+    a.teardown();
+
+    const b = mountWith(practice, PACK_B);
+    await settle();
+    expect(log).toEqual(['load:test', 'next:cat,dog,hat', 'load:pack-b']);
+    release();
+    await settle();
+    expect(log).toEqual(['load:test', 'next:cat,dog,hat', 'load:pack-b', 'next:sun,moon']);
+    expect(b.store.getState().target?.word).toBe('sun');
+    b.teardown();
+  });
+
+  it('the round uses the word the engine chose, and passes the last word next time', async () => {
+    const practice = makeFakePractice();
+    practice.next.mockReturnValueOnce('hat');
+    const { store, teardown } = mountWith(practice, TEST_PACK);
+    await settle();
+    expect(store.getState().target?.word).toBe('hat');
+    expect(practice.next).toHaveBeenLastCalledWith(['cat', 'dog', 'hat'], null);
+
+    // Answer correctly; after the feedback the next round asks with last = 'hat'.
+    for (const ch of 'hat') store.dispatch({ type: 'LETTER', letter: ch.toUpperCase() });
+    store.dispatch({ type: 'SUBMIT' });
+    await vi.advanceTimersByTimeAsync(2100);
+    expect(practice.next).toHaveBeenLastCalledWith(['cat', 'dog', 'hat'], 'hat');
+    teardown();
+  });
+
+  it('falls back to the first entry when the engine returns a word that is not in the pack', async () => {
+    const practice = makeFakePractice();
+    practice.next.mockReturnValueOnce('not-in-pack');
+    const { store, teardown } = mountWith(practice, TEST_PACK);
+    await settle();
+    expect(store.getState().target?.word).toBe('cat');
+    teardown();
+  });
+
+  it('a null from next does not throw and starts no round', async () => {
+    const practice = makeFakePractice();
+    practice.next.mockReturnValue(null);
+    const { store, teardown } = mountWith(practice, TEST_PACK);
+    await expect(settle()).resolves.toBeUndefined();
+    expect(store.getState().target).toBeNull();
+    expect(store.getState().phase).toBe('idle');
+    teardown();
+  });
+
+  it('a loadPack that rejects still starts play', async () => {
+    const practice = makeFakePractice();
+    practice.loadPack.mockReturnValue(Promise.reject(new Error('no storage')));
+    const { store, teardown } = mountWith(practice, TEST_PACK);
+    await settle();
+    expect(store.getState().target?.word).toBe('cat');
+    teardown();
+  });
+
+  it('tearing down while the cards load starts no round', async () => {
+    let release: () => void = () => undefined;
+    const practice = makeFakePractice();
+    practice.loadPack.mockReturnValue(
+      new Promise<void>((resolve) => {
+        release = resolve;
+      }),
+    );
+    const { store, teardown } = mountWith(practice, TEST_PACK);
+    teardown();
+    release();
+    await settle();
+    expect(practice.next).not.toHaveBeenCalled();
+    expect(store.getState().target).toBeNull();
   });
 });

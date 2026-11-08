@@ -48,20 +48,21 @@ Related: `docs/BRIEF.md` item 3; `.kiro/steering/product.md` (v1 scope 4, kid-sa
 
 **PRAC-2.5** WHEN a word is answered correctly, THE engine SHALL clear its in-session return.
 
-**PRAC-2.6** THE in-session returns SHALL be kept in memory only, SHALL NOT be stored, and SHALL be cleared when the pack changes and when the page loads.
+**PRAC-2.6** THE in-session returns SHALL be kept in memory only, SHALL NOT be stored, and SHALL be cleared when the pack changes and when the page loads. The same holds for the pick index of each word (PRAC-3.9).
 
-**PRAC-2.7** FOR a pack of 6 or more words and one miss with no other return pending, THE missed word SHALL be chosen again within at most 5 picks after the miss.
+**PRAC-2.7** FOR a pack of 6 or more words and one miss with no other return pending, THE missed word SHALL be chosen again within at most 5 picks after the miss, plus one pick for each pick that PRAC-3.8 requires first. A pick that PRAC-3.8 requires is a fairness pick. In every case the missed word SHALL be chosen again within at most n + 4 picks after the miss (n = number of words in the pack), because fairness picks come in a row for at most n - 1 picks. WHEN no fairness pick comes before the return, the bound is exactly 5.
 
 ## PRAC-3 Choosing the next word
 
 **PRAC-3.1** THE choice of the next word SHALL be a pure function in `shared/logic/` with no I/O, no clock reads and no `Math.random`. Time and randomness SHALL be passed in.
 
 **PRAC-3.2** THE function SHALL prefer, in this order:
+(0) a fairness pick (PRAC-3.8): the overdue word with the oldest last pick,
 (a) an in-session return that is due now (its pick number has been reached); if several are due, the one due earliest,
 (b) a card whose `dueAt` is at or before now; if several, the most overdue,
 (c) a word with no card ("never seen"), in pack order, with a random tie-break among the first 3 never-seen words,
 (d) the card with the soonest `dueAt`.
-Ties in (a), (b) and (d) SHALL be broken by pack order.
+Ties in (0), (a), (b) and (d) SHALL be broken by pack order. Rule (0) outranks (a) to (d) so that the guarantee in PRAC-3.8 never depends on the answers or on the clock.
 
 **PRAC-3.3** WHEN the pack has more than one word, THE function SHALL NOT return the word that was picked last.
 
@@ -73,7 +74,11 @@ Ties in (a), (b) and (d) SHALL be broken by pack order.
 
 **PRAC-3.7** FOR an empty pack, THE function SHALL return `null`. THE engine SHALL pass `null` on without throwing.
 
-**PRAC-3.8** THE function SHALL NOT starve a word: over enough picks, every word in the pack SHALL be chosen, whatever the answers are.
+**PRAC-3.8** THE function SHALL NOT starve a word. Let n be the number of distinct words in the pack and K = 3n + 4. FOR every sequence of answers and every sequence of clock values, IN any window of K consecutive picks in one session, every word of the pack SHALL be chosen at least once. (For a pack of one word this holds trivially.)
+
+**PRAC-3.9** TO give PRAC-3.8, THE session SHALL record the index of the latest pick of each word (a plain value, like the returns; PRAC-2.6). A word is *overdue* when its age (the number of the next pick minus the index of its latest pick) is at least K, which means it was not chosen in the previous K - 1 picks. A word that has not been picked in this session counts as if it was picked once just before the session, in pack order (so no two words have the same age). WHEN a word is overdue, THE function SHALL return the overdue word with the oldest latest pick, before it looks at returns, cards or new words (PRAC-3.2 rule 0). The word picked last SHALL never be chosen by this rule (its age is 1).
+
+**PRAC-3.10** THE fairness rule SHALL be pure and SHALL NOT read the random source. IN a session built only with the session helpers, at most one word is overdue at any pick, because no two words have the same age; this is why serving the oldest overdue word at once is enough for PRAC-3.8.
 
 ## PRAC-4 Mastery label
 

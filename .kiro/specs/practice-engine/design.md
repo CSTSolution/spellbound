@@ -38,6 +38,9 @@ Import rule (tech.md): `web/` imports `shared/`; `shared/` imports nothing from 
 | D10 | The engine ignores a result whose word is not the last pick (PRAC-6.5). | A late timer after a pack change must not write into the wrong pack. |
 | D11 | IndexedDB uses a compound key `[packId, word]` and a key range to load and delete a pack. No separate index. | Fewer moving parts. Strings compare in order inside arrays, so `[packId, '']` to `[packId, '\uffff']` covers every word of the pack. |
 | D12 | The IndexedDB factory is injected (`createIdbCardStore({ factory })`). | Tests pass a fresh `IDBFactory` from `fake-indexeddb` per test. Production passes `globalThis.indexedDB`. No global patching, no `fake-indexeddb/auto` needed. |
+| D13 | A strict fairness step (rule 0) comes **before** returns, due cards and new words: a word that was not chosen in the previous K - 1 picks is chosen now, K = 3n + 4. The session records the latest pick index of each word (`lastPicks`). | The first version (rules a to d only) could not promise that every word is chosen: the checkpoint found a 6-word pack where one word was never chosen in 180 picks. Only a rule that looks at the pick history, and that sits first, can promise it for every answer sequence and every clock. A rule placed after the returns fails when the child misses two or more words that keep returning. |
+| D14 | Never-picked words get a virtual last pick of `index - n` (from -n to -1), in pack order. | Every word then has a different age from pick 0, so at most one word is overdue at a time (section 4.1). Without this, all unseen words would turn overdue on the same pick. |
+| D15 | K = 3n + 4 (`FAIRNESS_PER_WORD` 3, `FAIRNESS_BASE` 4). | Any K greater than n would give the guarantee. A small K (n + 1) turns the pick order into a fixed rotation and removes the random choice of rule (c) and the day-based order of (b) and (d). 3n + 4 leaves them in charge in normal play (words are normally picked again after about n picks), and still gives a short, easy-to-state promise. |
 
 ## 3. Data model
 
@@ -63,18 +66,23 @@ In `shared/logic/practice.ts`:
 ```ts
 export type PracticeOutcome = 'correct' | 'missed';
 
-/** In-session memory. Never stored. */
+/** In-session memory. Never stored. A plain value. */
 export type SrsSession = {
   /** Picks made so far in this session for this pack. The next pick has this index. */
   readonly pickCount: number;
   /** At most one entry per word. */
   readonly returns: readonly SessionReturn[];
+  /** At most one entry per word: the index of its latest pick. Used by rule 0 (fairness). */
+  readonly lastPicks: readonly SessionPick[];
 };
 export type SessionReturn = { readonly word: string; readonly atPick: number };
+export type SessionPick = { readonly word: string; readonly at: number };
 
 export const SESSION_GAP_MIN = 2;
 export const SESSION_GAP_MAX = 4;
 export const NEW_WORD_WINDOW = 3;
+export const FAIRNESS_PER_WORD = 3;
+export const FAIRNESS_BASE = 4;
 ```
 
 In `shared/logic/mastery.ts`:
@@ -113,9 +121,10 @@ export function applyOutcome(
 // missed  → { ...scheduleIncorrect(base, now), lastMissedAt: now }
 
 export function emptySession(): SrsSession
+// { pickCount: 0, returns: [], lastPicks: [] }
 
-export function afterPick(s: SrsSession): SrsSession
-// pickCount + 1
+export function afterPick(s: SrsSession, word: string): SrsSession
+// pickCount + 1; lastPicks gets { word, at: s.pickCount } (replaces the old entry for `word`)
 
 export function afterMiss(
   s: SrsSession, word: string, packSize: number, random: () => number,
@@ -131,6 +140,14 @@ export function returnGap(packSize: number, random: () => number): number
 // packSize >= 2: min(g, max(1, packSize - 1))
 // packSize <= 1: 0 (not used; a one-word pack repeats)
 
+export function fairnessWindow(packSize: number): number
+// K = 3 * packSize + 4
+
+export function overdueWord(
+  words: readonly string[], session: SrsSession, last: string | null,
+): string | null
+// The fairness rule (rule 0), pure and without `random`. See below.
+
 export function chooseNextWord(
   words: readonly string[],
   cards: ReadonlyMap<string, SrsCard>,   // this pack's cards, keyed by word
@@ -141,20 +158,44 @@ export function chooseNextWord(
 ): string | null
 ```
 
-How the gap gives "2 to 4 other words": the missed word was pick `pickCount - 1`. The next `gap` picks (indices `pickCount` to `pickCount + gap - 1`) are other words. The return is due at `pickCount + gap`. With `gap` at most 4, the word is offered again at the 5th pick after the miss at the latest (PRAC-2.7).
+How the gap gives "2 to 4 other words": the missed word was pick `pickCount - 1`. The next `gap` picks (indices `pickCount` to `pickCount + gap - 1`) are other words. The return is due at `pickCount + gap`. With `gap` at most 4, the word is offered again at the 5th pick after the miss at the latest, unless a fairness pick comes first (PRAC-2.7, below).
 
 `chooseNextWord` steps:
 
 1. `pool` = `words` without duplicates, keeping pack order. If `pool` is empty, return `null`. If `pool` has one word, return it (PRAC-3.6).
 2. `candidates` = `pool` without `last` (when `pool` has 2+ words). All steps below look only at `candidates`.
-3. (a) Among `session.returns` whose word is in `candidates` and whose `atPick <= session.pickCount`, take the lowest `atPick`; ties by pack order.
-4. (b) Among candidates that have a card with `dueAt <= now`, take the largest `now - dueAt`; ties by pack order.
-5. (c) Let `unseen` be the candidates with no card, in pack order. If not empty, take the first `NEW_WORD_WINDOW` and choose one with `floor(random() * n)`. This is the **only** place `random` is read, so the function is deterministic for a given random source.
-6. (d) Among the remaining candidates (all have cards, none due), take the smallest `dueAt`; ties by pack order.
+3. (0) **Fairness.** `overdueWord(pool, session, last)`: if it returns a word, return that word. `random` is not read.
+4. (a) Among `session.returns` whose word is in `candidates` and whose `atPick <= session.pickCount`, take the lowest `atPick`; ties by pack order.
+5. (b) Among candidates that have a card with `dueAt <= now`, take the largest `now - dueAt`; ties by pack order.
+6. (c) Let `unseen` be the candidates with no card, in pack order. If not empty, take the first `NEW_WORD_WINDOW` and choose one with `floor(random() * n)`. This is the **only** place `random` is read, so the function is deterministic for a given random source.
+7. (d) Among the remaining candidates (all have cards, none due), take the smallest `dueAt`; ties by pack order.
 
-Step 6 always finds a word, because after steps 3 to 5 every candidate has a card. So the function returns a word of the pack for every non-empty pack.
+Step 7 always finds a word, because after steps 4 to 6 every candidate has a card. So the function returns a word of the pool for every non-empty pool.
 
-Why no word starves (PRAC-3.8): every pick that ends in an answer moves the card's `dueAt` to at least one day ahead of now. A word that is due by the clock is served most-overdue-first, so served words go to the back. Never-seen words get a card when answered. When nothing is due and nothing is new, step 6 serves the card that has waited longest. A returning word only appears at its own `atPick`, so it cannot hold the other words back for more than one pick per miss.
+### Fairness: rule 0 and the window bound (PRAC-3.8 to 3.10)
+
+Definitions. `n` = number of distinct words, `K = 3n + 4`. The latest pick index of a word is `at` in `session.lastPicks`; a word with no entry gets the virtual index `i - n`, where `i` is its position in the pool (so -n to -1: "picked once just before the session, in pack order"). The **age** of a word at the next pick `p = session.pickCount` is `p - lastPick`. A word is **overdue** when its age is at least K, which means it was absent from the previous K - 1 picks. `overdueWord` returns the overdue candidate with the largest age (ties by pack order), or `null`.
+
+Why the window bound holds, for any answers and any clock (the session is built only with `afterPick` after each pick):
+
+1. Ages are all different. Real last-pick indices are different because each pick has its own index and `afterPick` keeps one entry per word; virtual indices are different and are all negative. So at any pick at most one word has age exactly K.
+2. The word picked last has age 1, and K is at least 7, so the `last` exclusion never hides an overdue word.
+3. By induction, at most one word is overdue at any pick. At pick 0 all ages are 1 to n, below K. If a word is overdue at pick p, rule 0 picks it and its age becomes 1. Every other word then has age below K at pick p + 1 unless its age was exactly K - 1 at pick p, and by point 1 at most one word has that age. So at pick p + 1 at most one word is overdue. There is never a queue.
+4. So a word is picked at the latest when its age reaches K: two picks of the same word are at most K picks apart, and the first pick of a word is at index K - n + i at the latest, which is below K.
+5. If a word were missing from K consecutive picks (indices i to i + K - 1), its previous pick is at an index below i and its next pick is at an index above i + K - 1, which is more than K apart. That contradicts point 4. So every window of K consecutive picks holds every word of the pool.
+
+This holds for all `cards`, `returns`, `now`, `random` and answers, because rule 0 does not read any of them and comes first. The proof needs `last` to be the word of the previous pick, which is how the engine and the simulation in the tests call it.
+
+### Precedence between rule 0 and the return (P1 and P4)
+
+PRAC-3.8 (strict) and PRAC-2.7 (a miss returns within 5 picks) both want the pick. Rule (a) cannot come first: a child who misses two words that keep returning can fill every pick with returns (x, y, x, y, ...) and starve the rest. So **rule 0 outranks rule (a)**, and the exact bound for the return becomes:
+
+- Let the miss be followed by picks 1, 2, 3, .... The return is due at pick `gap + 1`, at most pick 5.
+- From the pick where the return is due, each pick is either a fairness pick or the return itself (when no other return is pending, which is the assumption of P1). So the return is delayed by exactly the number of consecutive fairness picks from that pick on.
+- Fairness picks in a row are different words (a word served by rule 0 has age 1, and it needs K more picks to be overdue again, which is more than n), none of them the missed word (that one would be the return) and none of them the last word. So they are at most n - 1.
+- Result: **the missed word is chosen within 5 + f picks, where f is the number of fairness picks before the return, and f is at most n - 1, so within n + 4 picks in every case.** When f is 0 the bound is exactly 5.
+
+In normal play f is 0: words are picked again after about n picks, far below K = 3n + 4, so rule 0 does not fire and PRAC-2.7 holds as it was. Rule 0 fires after a long run of picks that avoid some words (for example two words that are always missed and return in turn).
 
 Known limit: if two words are missed close together, their returns can fall on the same pick. The earlier one wins and the other comes one pick later. PRAC-2.7 covers the case of one miss with no other return pending.
 
@@ -190,16 +231,19 @@ export type PracticeEngine = {
 
 export function createPracticeEngine(deps: {
   store: CardStore;
-  clock: Clock;                 // existing web/src/lib/clock.ts
+  clock: Clock;                 // existing web/src/lib/clock.ts: timers only (setTimeout / clearTimeout)
+  now: () => number;            // current time in Unix ms; main.ts passes Date.now
   random: () => number;
   loadTimeoutMs?: number;       // default 500
 }): PracticeEngine
 ```
 
+The existing `Clock` has no `now()`: it is a timers dependency. So the engine takes the 500 ms limit through `clock.setTimeout` and the time of an answer through the separate `now` function.
+
 State: `packId`, `cards: Map<string, SrsCard>`, `session: SrsSession`, `lastPick: { packId, word } | null`, `loadToken: number`.
 
-- `loadPack`: `loadToken++`; set `packId`; `cards = new Map()`; `session = emptySession()`; `lastPick = null`. Then race `store.loadPack(packId)` against a timer (`deps.clock`-independent `setTimeout`, injected through `loadTimeoutMs`). If the store wins and the token still matches, fill `cards`. If the timer wins, the store throws, or the token changed, leave `cards` empty (D8). The promise always resolves.
-- `next`: if no pack is loaded, treat `cards` as empty. `word = chooseNextWord(words, cards, session, clock.now(), last, random)`. If not null: `session = afterPick(session)`; `lastPick = { packId, word }`.
+- `loadPack`: `loadToken++`; set `packId`; `cards = new Map()`; `session = emptySession()`; `lastPick = null`. Then race `store.loadPack(packId)` against `clock.setTimeout(..., loadTimeoutMs)`. If the store wins and the token still matches, fill `cards`. If the timer wins, the store throws, or the token changed, leave `cards` empty (D8). The promise always resolves.
+- `next`: if no pack is loaded, treat `cards` as empty. `word = chooseNextWord(words, cards, session, now(), last, random)`. If not null: `session = afterPick(session, word)`; `lastPick = { packId, word }`.
 - `record`: ignore unless `lastPick` exists and `lastPick.word === word` and `lastPick.packId === packId` (PRAC-6.5). `card = applyOutcome(cards.get(word), packId, word, outcome, now)`. Put it in `cards`. Update the session with `afterMiss` (pack size = number of distinct words from the last `next` call) or `afterCorrect`. Then `void store.saveCard(card)` wrapped so a sync throw and a rejection are both swallowed (PRAC-5.7). `lastPick` is cleared after the result so a repeated event for the same pick does nothing.
 - `deletePack`: `void store.deletePack(id)` (errors swallowed). If `id` is the current pack: clear `cards`, `session`, `lastPick`, and bump `loadToken` so a pending load is ignored.
 
@@ -257,8 +301,8 @@ Uses `primary` until its first rejection. Then it uses `memory` for every later 
 
 | Place | Change |
 |-------|--------|
-| `web/src/main.ts` | Create the store, the engine (`defaultClock`, `Math.random`), replace the `recordSrs` stub with `engine.record`. Pass `engine` to `ToyScreen`. Wrap `customPacks.remove(id)` (the object passed to the parent area) so it also calls `engine.deletePack(id)`. |
-| `web/src/screens/ToyScreen.ts` | Take the engine in its deps. On start and on pack change: `await engine.loadPack(pack.id)` before the first pick, with the usual "waiting" look kept to at most 500 ms. Replace `pickNextWord(...)` with `engine.next(...)` and map the returned word back to its `WordEntry`. Delete `pickNextWord`. |
+| `web/src/main.ts` | Create the store with `createDefaultCardStore()` (`web/src/lib/card-store-default.ts`: IndexedDB inside try/catch → fallback → memory), the engine (`defaultClock`, `Date.now`, `Math.random`), replace the `recordSrs` stub with `practice.record`. Pass the engine to `ToyScreen`. Wrap the custom pack store with `withCardCleanup(store, practice)` (`web/src/lib/custom-pack-cleanup.ts`) so `remove(id)` also calls `practice.deletePack(id)`. The wrapper changes nothing else. |
+| `web/src/screens/ToyScreen.ts` | `mountToyScreen(container, store, audio, pack, settings, practice, options)`. When the toy starts (which is also what a pack change does: the app mounts the toy again for the new pack): `practice.loadPack(pack.id)` before the first pick (it resolves within 500 ms, and a rejection is ignored). Replace `pickNextWord(...)` with `practice.next(words, lastWord)` and map the returned word back to its `WordEntry` (first entry if not found). A `null` starts no round and does not throw. Delete `pickNextWord`. If the toy is torn down while the cards load, no round starts. |
 | `shared/types/index.ts` | Add `lastMissedAt?`. |
 
 If `engine.next` returns a word that is not found in the entries (cannot happen if `words` came from the entries), ToyScreen falls back to the first entry. This keeps play going.
@@ -267,19 +311,21 @@ If `engine.next` returns a word that is not found in the entries (cannot happen 
 
 Each is a test in the file named in tasks.md. "Fake clock" means a plain `number` for `now`.
 
-**P1 — A missed word never vanishes.** For a pack of 6 to 20 distinct words, a random session position and a random `random` source: pick words and answer correctly until the first pick, answer it `missed`, then keep picking (answering correctly). The missed word is chosen again within at most 5 picks after the miss, and its card has `dueAt - now === DAY_MS` (so at most one day ahead). (PRAC-1.8, PRAC-2.7)
+**P1 — A missed word comes back.** For a pack of 6 to 20 distinct words, a random session position and a random `random` source: pick words and answer correctly until the first pick, answer it `missed`, then keep picking (answering correctly). Let f be the number of fairness picks (rule 0, measured with `overdueWord` before each pick) made after the miss and before the missed word returns. The missed word is chosen again within `5 + f` picks after the miss; when f is 0 within exactly 5; in every case within `n + 4`. Its card has `dueAt - now === DAY_MS` (so at most one day ahead). A fixed example (pack of 10) shows a return delayed by a run of 8 fairness picks, which is the case where P1 and P4 conflict and P4 wins. (PRAC-1.8, PRAC-2.7)
 
 **P2 — Repeated correct answers.** For any starting card and 1 to 30 correct answers at increasing times: `intervalDays` never decreases, `streak` increases by exactly 1 each time, and `dueAt === now + intervalDays * DAY_MS`. (PRAC-1.8)
 
 **P3 — Choice is valid and deterministic.** For any non-empty `words` (distinct), any cards (for some or all words, plus cards of words not in the pack), any session, any `now`, any `last`: the result is in `words`; when `words.length >= 2` it differs from `last`; two calls with the same arguments and a re-seeded identical random source return the same word. For an empty `words` the result is `null`. For one word the result is that word. (PRAC-3.3 to 3.7)
 
-**P4 — No starvation.** Simulate a child on a pack of 2 to 12 words: each pick is answered `correct` or `missed` at random (seeded), the clock advances by a random amount between 0 and 3 days per pick, and the session is updated as the engine does. Over `30 × words.length` picks, every word is chosen at least once. A second variant uses a child who always misses one fixed word: all other words are still chosen. (PRAC-3.8)
+**P4 — No starvation, strict.** Let `n` be the number of distinct words (1 to 12) and `K = 3n + 4`. Simulate a child for `4K` picks, with the session updated exactly as the engine does. The answers are an arbitrary sequence of correct/missed (fast-check array, used in a cycle), including "always missed" and "always correct", and an arbitrary set of words that are always missed on top of that. The clock advances by an arbitrary jump per pick (0, 1 ms, 999 ms, 1 minute, 1 day, 3 days, 30 days; arbitrary arrays used in a cycle, plus "3 days every pick" and "the clock never moves"). The random source is seeded, constant 0 or constant just under 1. Then: every pick is a word of the pack, no word follows itself when n ≥ 2, and **every window of K consecutive picks holds every word** (checked for every start index, exactly). A second property uses one word that is always right and all others always wrong, with 3-day jumps. The earlier seeded tests (random answers, a fixed always-missed word, the checkpoint counterexample) stay as unit tests. (PRAC-3.8)
+
+**P15 — Fairness rule.** For any pack of 2 to 8 words, any session (arbitrary `lastPicks`, `returns`, `pickCount`), any cards and any `last`: `overdueWord` equals a plain reference (the candidate with age ≥ K and the largest age, ties by pack order, never `last`; unseen words at `index - n`), and whenever it is not `null`, `chooseNextWord` returns it. In an engine-style simulation every age is at most K and at most one word has age K at any pick. Unit tests cover the boundary (age K - 1 is not overdue, K is), the virtual ages, tie-breaks, the `last` exclusion, rule 0 over a due return, and that no random value is read. (PRAC-3.8 to 3.10)
 
 **P5 — Bounds.** For any sequence of 1 to 100 outcomes at non-decreasing times from `newCard`: `easeFactor` stays in [1.3, 2.5]; `intervalDays` is an integer ≥ 0; `streak` is an integer ≥ 0; after a `missed`, `intervalDays` is 1 and `streak` is 0 and `lastMissedAt === now`; after a `correct`, `lastMissedAt` is unchanged. (PRAC-1.3 to 1.6)
 
-**P6 — Session gap.** For `afterMiss` with any pack size ≥ 2 and any random source: the new entry's `atPick - pickCount` is in [2, 4] when `packSize >= 6`; it is `min(g, max(1, packSize - 1))` otherwise; the session has at most one entry per word; `afterCorrect` removes the entry for that word and keeps all others; `afterPick` adds 1 to `pickCount` and changes nothing else. (PRAC-2.2 to 2.5)
+**P6 — Session gap.** For `afterMiss` with any pack size ≥ 2 and any random source: the new entry's `atPick - pickCount` is in [2, 4] when `packSize >= 6`; it is `min(g, max(1, packSize - 1))` otherwise; the session has at most one entry per word; `afterCorrect` removes the entry for that word and keeps all others; `afterPick(s, word)` adds 1 to `pickCount`, keeps the returns, and records `{ word, at: pickCount }` as the only `lastPicks` entry for that word, keeping the others. `afterMiss` and `afterCorrect` keep `lastPicks`. (PRAC-2.2 to 2.5, PRAC-3.9)
 
-**P7 — Preference order.** A simple reference model (written in the test as four plain filters) and `chooseNextWord` agree on random cases in which `random` is fixed to 0 (so the window pick is the first never-seen word): due returns beat due cards, due cards beat never-seen words, never-seen words beat the soonest-due card; within each rule the tie-break is as in PRAC-3.2. Also checked with `random` fixed at values near 1 to confirm the window is at most 3 words wide and is in pack order. (PRAC-3.2)
+**P7 — Preference order.** A simple reference model (written in the test as four plain filters) and `chooseNextWord` agree on random cases early in a session (`pickCount` 0 to 7, so no word is overdue; rule 0 is covered by P15) in which `random` is fixed to values from 0 to just under 1: due returns beat due cards, due cards beat never-seen words, never-seen words beat the soonest-due card; within each rule the tie-break is as in PRAC-3.2; the window pick is at most 3 words wide and in pack order. (PRAC-3.2)
 
 **P8 — Mastery is total and matches its definition.** For any card (including `lastMissedAt` absent, 0, in the past, in the future; `easeFactor` any in [1.3, 2.5]; `streak` 0 to 50; `intervalDays` 0 to 400) and any `now`, and for `undefined`: `classifyCard` returns exactly one of the four labels, equals a reference implementation written from PRAC-4.2 to 4.5, and `mastered` implies `streak >= 3` and not tricky. Boundary examples: exactly 7 days since the miss is not recent; `easeFactor` 2.0 is not tricky; 1.99 is. (PRAC-4)
 
@@ -324,3 +370,7 @@ No error text is shown to the child in any case. Errors are not logged with card
 1. The 500 ms wait before the first word of a pack: is a short "waiting" look on the LCD enough, or should the first word be offered at once and cards merged later? This design chooses the wait (D8) for simplicity.
 2. Words that appear in a pack with different case (for example "Monday" and "monday") are two cards. Packs from snap-a-list are lowercased by `clean()`, and built-in packs are written once, so this is not expected to happen. Normalising the key is left for later.
 3. A "reset progress" action for built-in packs is needed in the parent view spec.
+
+### Note for the parent view spec (task 17)
+
+The parent view spec does not exist yet. When it is written: progress labels (`new`, `learning`, `tricky`, `mastered`) come from `classifyCard(card, now)` in `shared/logic/mastery.ts`, and the cards come from `CardStore.loadPack(packId)` (use the same store instance as the engine, built by `createDefaultCardStore()`, so memory-fallback cards are visible too). The parent view adds no storage of its own (PRAC-4.7, PRAC-9.1) and needs the reset-progress action from open question 3.

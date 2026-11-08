@@ -12,7 +12,18 @@ import type { SettingsStore } from '../store/settings.js';
 import { mountToyScreen } from './ToyScreen.js';
 import { createScreenSwitcher } from './screen-switcher.js';
 import type { AudioEngine } from '../audio/engine.js';
+import type { PracticeEngine } from '../store/practice.js';
 import type { WordPack } from '../../../shared/types/index.js';
+
+/** A practice engine whose cards never finish loading, so no round starts by itself. */
+function makePractice(): PracticeEngine {
+  return {
+    loadPack: () => new Promise<void>(() => undefined),
+    next: () => null,
+    record: () => undefined,
+    deletePack: () => undefined,
+  };
+}
 
 const PACK: WordPack = {
   id: 'test',
@@ -99,7 +110,7 @@ describe('toy lifecycle — no listener leaks', () => {
     for (let i = 0; i < 5; i += 1) {
       const container = document.createElement('div');
       document.body.appendChild(container);
-      const teardown = mountToyScreen(container, store, engine, PACK, settings, { showSplash: false });
+      const teardown = mountToyScreen(container, store, engine, PACK, settings, makePractice(), { showSplash: false });
       expect(storeCount()).toBeGreaterThan(storeBefore); // it really subscribed
       teardown();
       container.remove();
@@ -113,7 +124,9 @@ describe('toy lifecycle — no listener leaks', () => {
     const { store, settings, storeCount, settingsCount } = makeRig();
     const container = document.createElement('div');
     document.body.appendChild(container);
-    const teardown = mountToyScreen(container, store, makeEngine(), PACK, settings, { showSplash: false });
+    const teardown = mountToyScreen(container, store, makeEngine(), PACK, settings, makePractice(), {
+      showSplash: false,
+    });
     teardown();
     expect(() => teardown()).not.toThrow();
     expect(storeCount()).toBe(0);
@@ -126,7 +139,9 @@ describe('toy lifecycle — no listener leaks', () => {
     const switcher = createScreenSwitcher(document.body);
 
     for (let i = 0; i < 5; i += 1) {
-      switcher.show((el) => mountToyScreen(el, store, engine, PACK, settings, { showSplash: false }));
+      switcher.show((el) =>
+        mountToyScreen(el, store, engine, PACK, settings, makePractice(), { showSplash: false }),
+      );
     }
     switcher.show(() => () => undefined); // the parent area
 

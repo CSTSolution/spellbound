@@ -18,7 +18,16 @@ import { createRoundStore } from '../store/round.js';
 import { createSettingsStore } from '../store/settings.js';
 import { mountToyScreen } from './ToyScreen.js';
 import type { AudioEngine } from '../audio/engine.js';
+import type { PracticeEngine } from '../store/practice.js';
 import type { WordEntry, WordPack } from '../../../shared/types/index.js';
+
+/** A practice engine whose cards never finish loading, so the test drives the round itself. */
+const practice: PracticeEngine = {
+  loadPack: () => new Promise<void>(() => undefined),
+  next: () => null,
+  record: () => undefined,
+  deletePack: () => undefined,
+};
 
 function setup(entry: WordEntry, played: boolean) {
   const playWord = vi.fn<(word: string) => Promise<boolean>>().mockResolvedValue(played);
@@ -45,7 +54,7 @@ function setup(entry: WordEntry, played: boolean) {
   const pack: WordPack = { id: 'p', title: 'P', ageRange: { min: 6, max: 10 }, words: [entry] };
   const container = document.createElement('div');
   document.body.appendChild(container);
-  const teardown = mountToyScreen(container, store, engine, pack, settings, { showSplash: false });
+  const teardown = mountToyScreen(container, store, engine, pack, settings, practice, { showSplash: false });
 
   // Put the round into `typing` for this entry, then clear the calls made so far.
   store.dispatch({ type: 'START', entry, mode: 'spell' });

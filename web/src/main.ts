@@ -19,6 +19,7 @@ import './styles/parent.css';
 
 import { getDefaultEngine } from './audio/engine.js';
 import { createRoundStore } from './store/round.js';
+import { createPracticeEngine } from './store/practice.js';
 import { getDefaultSettings } from './store/settings.js';
 import { mountToyScreen } from './screens/ToyScreen.js';
 import { mountParentScreen } from './screens/ParentScreen.js';
@@ -27,6 +28,9 @@ import { createScreenSwitcher } from './screens/screen-switcher.js';
 import { createPackPicker } from './components/PackPicker.js';
 import { createSafeStorage, defaultStorageBackend } from './lib/safe-storage.js';
 import { createCustomPackStore } from './lib/custom-packs.js';
+import { withCardCleanup } from './lib/custom-pack-cleanup.js';
+import { createDefaultCardStore } from './lib/card-store-default.js';
+import { defaultClock } from './lib/clock.js';
 import { createApiClient } from './lib/api-client.js';
 import { downscaleToJpeg } from './lib/image-downscale.js';
 import { findPack, listPacks } from './lib/packs.js';
@@ -64,6 +68,17 @@ if (settings.getState().quietMode) {
 }
 
 // ---------------------------------------------------------------------------
+// Practice engine (cards on this device only: IndexedDB, else memory)
+// ---------------------------------------------------------------------------
+
+const practice = createPracticeEngine({
+  store: createDefaultCardStore(),
+  clock: defaultClock,
+  now: () => Date.now(),
+  random: Math.random,
+});
+
+// ---------------------------------------------------------------------------
 // Round store
 // ---------------------------------------------------------------------------
 
@@ -87,8 +102,7 @@ const store = createRoundStore({
   },
 
   recordSrs: (word, outcome) => {
-    // SRS storage via IndexedDB — wired in a later phase
-    console.debug('[Spellbound SRS]', word, outcome);
+    practice.record(word, outcome);
   },
 
   scheduleTimer: (ms, event, dispatch) => {
@@ -102,7 +116,7 @@ const store = createRoundStore({
 // ---------------------------------------------------------------------------
 
 const storage = createSafeStorage(defaultStorageBackend());
-const customPacks = createCustomPackStore(storage);
+const customPacks = withCardCleanup(createCustomPackStore(storage), practice);
 const api = createApiClient({ fetch: (url, init) => fetch(url, init), storage });
 
 // ---------------------------------------------------------------------------
@@ -146,7 +160,7 @@ function showToy(showSplash: boolean): void {
     area.append(bar, toyMount);
     el.appendChild(area);
 
-    const teardownToy = mountToyScreen(toyMount, store, engine, pack, settings, { showSplash });
+    const teardownToy = mountToyScreen(toyMount, store, engine, pack, settings, practice, { showSplash });
     return () => {
       teardownToy();
       area.remove();
