@@ -85,6 +85,11 @@ upload() {
 
 cd "$REPO_ROOT"
 
+# Development and production must run the same Node version (see .nvmrc).
+want_node="v$(tr -d '[:space:]' <"$REPO_ROOT/.nvmrc")"
+have_node="$(node -v 2>/dev/null || echo none)"
+[ "$have_node" = "$want_node" ] || die "Node is $have_node but .nvmrc says $want_node. Run: nvm use"
+
 # a. Clean tree, type check, tests, build.
 step "1/7 checking the git tree, then type check, tests and build"
 [ -z "$(git status --porcelain)" ] || die "the git tree is not clean; commit or stash your changes first"

@@ -38,6 +38,12 @@ Set in `.env` on the server. `deploy/make-env.sh` writes the first five. Compose
 
 The worker reads `KOKORO_MODEL_DIR` (`/models`) and `VOICE_WORKER_PORT` (8790), set by compose.
 
+## Node and npm
+
+Run `nvm use` first. It reads `.nvmrc` and selects Node 22.23.4, the same version as production. `deploy/deploy.sh` stops if the version is different.
+
+npm 10 crashes on this lock file when it changes dependencies ("Cannot read properties of null (reading 'edgesOut')"). For dependency changes use `npx npm@11 install`. `npm ci` is unaffected: it reads the lock file as it is.
+
 ## First setup
 
 1. Add `deploy/Caddyfile.spellbound` to the shared Caddy (paste it or import it). Check the Caddy version is 2.7 or later and that the global options set no `trusted_proxies`. Validate, then reload, inside `cst-caddy`, with the path of the shared Caddyfile as Caddy sees it: `caddy validate --config <path>` then `caddy reload --config <path>`.

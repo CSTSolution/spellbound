@@ -19,6 +19,10 @@ spellbound/
 └── .kiro/      # Kiro specs, steering, and hooks
 ```
 
+## Getting started
+
+Run `nvm use` first (Node 22.23.4, from `.nvmrc`). See `docs/OPS.md` for npm notes.
+
 ## Credits
 
 Voice generated with Kokoro-82M (Apache-2.0), https://hf.co/hexgrad/Kokoro-82M

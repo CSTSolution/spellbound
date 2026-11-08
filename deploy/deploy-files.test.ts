@@ -76,6 +76,15 @@ describe('docker-compose.yml', () => {
   });
 });
 
+describe('Node version', () => {
+  it('uses the version in .nvmrc as the Node tag in Dockerfile.api', () => {
+    const nvmrc = readFileSync(join(DEPLOY, '..', '.nvmrc'), 'utf8').trim();
+    const dockerfile = readFileSync(join(DEPLOY, 'Dockerfile.api'), 'utf8');
+    expect(nvmrc).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(dockerfile).toMatch(new RegExp(`^FROM node:${nvmrc.replace(/\./g, '\\.')}`, 'm'));
+  });
+});
+
 describe('Caddyfile.spellbound', () => {
   it('sets X-Client-IP from the client address', () => {
     expect(caddyfile).toMatch(/header_up X-Client-IP \{client_ip\}/);

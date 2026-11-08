@@ -305,3 +305,9 @@ How Kiro was used while building Spellbound. This feeds the submission write-up,
   - The update test on the live site (pwa-offline task 24).
   - Lighthouse installability (deployment task 16).
 - **Production photo test (Nov 8, Son's OK, one request):** the clear test list through the live `/api/wordlist` returned all 8 words correctly, in order, without the title or the numbers. 2,107 tokens in, 33 out, $0.00023; 2.8 s in the server, 4.6 s for the whole request from Hanoi. The budget file recorded the spend and no key-shaped text is in the logs. This closes snap-a-list task 39: the hostile photo was run earlier, locally, with the real API. This one is a generated image, so a phone photo of a real school list is still worth trying before the demo.
+
+## 2026-11-08: dev tool upgrades before the repo goes public
+- **Why:** `npm audit` reported 7 findings, 3 of them critical, all in test and build tools (Vitest, Vite, happy-dom). Production dependencies were clean.
+- **Choice:** the smallest patched versions, each at least two weeks old, in place of the newest majors: vite 6.4.5 (same bundler, not vite 8's new one), vitest 4.1.12, happy-dom 21.0.4. Development moved to Node 22.23.4, the version production runs, because vitest 4 does not support Node 23. `.nvmrc`, `engines`, a check in `deploy.sh` and a test keep the two from drifting apart.
+- **Trap:** npm 10 crashes on this lock file when dependencies change (`edgesOut`), so the lock was updated with npm 11.
+- **Result:** `npm audit` finds 0. All 1,606 tests passed with no test logic rewritten, and a Node pin test makes 1,607. The only fix was two mock types in one test file, by Kiro. The server's 14 packages in the lock file are unchanged. The production files came out byte-identical: the content-derived cache name stayed `46358967f0f718e3`.

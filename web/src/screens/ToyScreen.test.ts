@@ -18,6 +18,8 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import type { Mock } from 'vitest';
+import type { SfxName } from '../../../shared/logic/round.js';
 import { createRoundStore } from '../store/round.js';
 import { createSettingsStore } from '../store/settings.js';
 import { mountToyScreen } from './ToyScreen.js';
@@ -79,11 +81,11 @@ function makeFakeEngine(): AudioEngine {
 }
 
 // Typed handler helpers for assertions in tests
-type FakeHandlers = EffectHandlers & {
+type FakeHandlers = Omit<EffectHandlers, 'playSfx' | 'recordSrs'> & {
   speakWord: ReturnType<typeof vi.fn>;
   spellLetters: ReturnType<typeof vi.fn>;
-  playSfx: ReturnType<typeof vi.fn>;
-  recordSrs: ReturnType<typeof vi.fn>;
+  playSfx: Mock<(name: SfxName) => void>;
+  recordSrs: Mock<(word: string, outcome: 'correct' | 'missed') => void>;
 };
 
 /**
@@ -118,10 +120,10 @@ function makeRig(opts: {
 
   // Timer scheduling that integrates with vi.useFakeTimers
   const handlers: FakeHandlers = {
-    playSfx: vi.fn(),
+    playSfx: vi.fn<(name: SfxName) => void>(),
     speakWord: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
     spellLetters: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
-    recordSrs: vi.fn(),
+    recordSrs: vi.fn<(word: string, outcome: 'correct' | 'missed') => void>(),
     scheduleTimer: (ms, event, dispatch) => {
       const id = setTimeout(() => dispatch(event), ms);
       return () => clearTimeout(id);
