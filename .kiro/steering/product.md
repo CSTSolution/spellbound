@@ -39,7 +39,7 @@ Primary locale: Vietnam and Asia; English learners are first-class users.
 2. Built-in word packs by level (ages 6–10) and a Halloween pack. All pre-voiced.
 3. Snap-a-list: photo → server → clean word list → parent review → save.
 4. Spaced repetition on-device. Missed words return sooner; mastered ones slow down.
-5. Modes: **Spell** (hear it, type it), **Say It** (toy spells letter by letter).
+5. Modes: **Spell** (hear it, type it), **Say It** (toy spells letter by letter), **Mystery Word** (guess the letters of a hidden word; the ghost slowly appears). Mystery Word never changes spaced repetition or the parent view. See `.kiro/specs/mystery-word/`.
 6. Parent view: this week's list, words mastered, tricky words, share link.
 7. Accessibility: big targets, keyboard-only playable, reduced-motion mode, quiet mode, dyslexia-friendly font option.
 
@@ -47,5 +47,4 @@ Primary locale: Vietnam and Asia; English learners are first-class users.
 - User accounts or sign-in
 - Payments or premium tiers
 - Classroom multiplayer
-- Mystery Word mode (may be added in v1.1)
 - Analytics beyond on-device progress
