@@ -16,8 +16,11 @@
  *    through an injected fetcher (`setSayFetcher`) and `word-voice.ts`, with a
  *    6 s limit and the browser voice as the fallback. Built-in words and
  *    letters never call it (VOICE-9.3, 9.4). The latest `speakEntry` wins.
- *  - Quiet mode suppresses SFX only.  Word / letter TTS is never muted
- *    (REQ-2.5, REQ-5.1).
+ *  - Quiet mode suppresses SFX only.  A voice that the child asks for (replay,
+ *    Hear it) is never muted; a voice that the round would start by itself is
+ *    skipped by its caller (`lib/round-audio.ts`, `lib/mystery-audio.ts`), see
+ *    `.kiro/specs/quiet-autoplay/`.  Switching quiet mode on stops the voice
+ *    that is playing (`stopVoice`).
  *  - Missing or failed audio NEVER throws; errors go to onError if set.
  *  - A lazy default singleton (getDefaultEngine) is provided for the app.
  *    It creates the AudioContext on first use and resumes it on the first
@@ -26,7 +29,7 @@
 
 import { letterAudioUrl, wordAudioUrl } from './word-manifest.js';
 import { SFX_RECIPES, type MinimalAudioContext, type SfxName } from './sfx.js';
-import { hasSpeechVoice, speakWithFallback } from './speech-fallback.js';
+import { cancelSpeech, hasSpeechVoice, speakWithFallback } from './speech-fallback.js';
 import { voiceCustomWord } from './word-voice.js';
 import { checkSayAudio } from '../../../shared/logic/mp3.js';
 import { parseSayWord } from '../../../shared/logic/voice-word.js';
@@ -75,6 +78,10 @@ export interface AudioBufferSourceNodeLike {
   buffer: AudioBufferLike | null;
   connect(destination: AudioDestinationNode): void;
   start(when?: number): void;
+  /** Real sources have it; the engine uses it to stop a voice (quiet-autoplay QA-5.1). */
+  stop?(when?: number): void;
+  /** Real sources have it; the engine forgets a source when it ends. */
+  onended?: (() => void) | null;
 }
 
 /**
@@ -115,6 +122,12 @@ export class AudioEngine {
 
   /** Latest-wins token for `speakEntry` (design D17). */
   #speakId = 0;
+
+  /** Sources of the voice that is playing now; `stopVoice` stops them (quiet-autoplay design 6). */
+  readonly #voiceSources = new Set<AudioBufferSourceNodeLike>();
+
+  /** Changes on every `stopVoice`; a request that sees a new value ends quietly. */
+  #voiceEpoch = 0;
 
   readonly #clock: Clock;
 
@@ -274,12 +287,17 @@ export class AudioEngine {
    *               Injected in tests via `_sleepFn` override.
    */
   async playLetterSequence(word: string, gapMs = 400): Promise<void> {
+    // `stopVoice` changes the epoch; the sequence then ends at its next step.
+    const epoch = this.#voiceEpoch;
     const letters = word.split('');
     for (let i = 0; i < letters.length; i++) {
+      if (epoch !== this.#voiceEpoch) return;
       const letter = letters[i] as string;
       const played = await this.playLetter(letter);
+      if (epoch !== this.#voiceEpoch) return;
       if (!played) {
         await speakWithFallback(letter.toUpperCase());
+        if (epoch !== this.#voiceEpoch) return;
       }
       if (i < letters.length - 1) {
         await this._sleepFn(gapMs);
@@ -287,9 +305,31 @@ export class AudioEngine {
     }
   }
 
-  /** Enable or disable quiet mode. */
+  /** Enable or disable quiet mode. Switching it on stops the voice that is playing. */
   setQuiet(on: boolean): void {
+    const switchedOn = on && !this.#quiet;
     this.#quiet = on;
+    if (switchedOn) this.stopVoice();
+  }
+
+  /**
+   * Stop the voice that is playing: clips that were started, the browser
+   * voice, the rest of a letter sequence, and any request still loading or
+   * waiting for `/api/say` (it will play nothing). Sound effects are not
+   * touched. Never throws.
+   */
+  stopVoice(): void {
+    this.#voiceEpoch += 1;
+    this.#speakId += 1;
+    for (const source of this.#voiceSources) {
+      try {
+        source.stop?.();
+      } catch {
+        // A source that already ended may throw; it is silent anyway.
+      }
+    }
+    this.#voiceSources.clear();
+    cancelSpeech();
   }
 
   /** Whether quiet mode is currently active. */
@@ -330,9 +370,14 @@ export class AudioEngine {
     return this.#ctx;
   }
 
-  /** Play audio from a URL; returns true on success, false on any failure. */
+  /**
+   * Play audio from a URL; returns true on success, false on any failure.
+   * A request that `stopVoice` ended while the file loaded also returns true:
+   * it was handled, and the caller must not fall back to the browser voice.
+   */
   async #playUrl(url: string): Promise<boolean> {
-    return (await this.#playUrlGuarded(url, () => true)) === 'played';
+    const epoch = this.#voiceEpoch;
+    return (await this.#playUrlGuarded(url, () => epoch === this.#voiceEpoch)) !== 'failed';
   }
 
   /**
@@ -356,6 +401,10 @@ export class AudioEngine {
     const source = ctx.createBufferSource();
     source.buffer = buffer;
     source.connect(ctx.destination);
+    this.#voiceSources.add(source);
+    source.onended = (): void => {
+      this.#voiceSources.delete(source);
+    };
     source.start(ctx.currentTime);
   }
 

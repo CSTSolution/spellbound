@@ -24,6 +24,11 @@
  * The chosen mode is read when a round starts (a change applies at the next
  * round), and a Mystery round never touches the practice engine.
  *
+ * Quiet mode: no voice starts by itself in any mode (the Spell and Say It
+ * handlers are `lib/round-audio.ts`, Mystery's are `lib/mystery-audio.ts`).
+ * Replay and Space are requests by the child and always speak. The LCD says
+ * `TAP REPLAY TO HEAR!`. See `.kiro/specs/quiet-autoplay/`.
+ *
  * Tab order during active play:
  *   Replay button → Submit key → ModeSelector tabs
  *   Letter keys respond to keydown, not focus.
@@ -95,11 +100,23 @@ export function mountToyScreen(
   if (initialSettings.quietMode) engine.setQuiet(true);
 
   // ── Subscribe to settings changes for side-effects ────────────────────
+  // Quiet mode (quiet-autoplay): turning it on stops the voice that is playing
+  // (the engine does that in setQuiet). If the round is still waiting for that
+  // voice (`listening`), it goes on to typing at once; a late AUDIO_DONE from
+  // the stopped effect is ignored by the reducer. Turning it off starts
+  // nothing. The LCD message is drawn again from the new setting.
+  let wasQuiet = initialSettings.quietMode;
   const unsubSettings = settings.subscribe(() => {
     const s = settings.getState();
     document.documentElement.dataset['reducedMotion'] = String(s.reducedMotion);
     document.documentElement.dataset['dyslexiaFont'] = String(s.dyslexiaFont);
     engine.setQuiet(s.quietMode);
+    const switchedOn = s.quietMode && !wasQuiet;
+    wasQuiet = s.quietMode;
+    if (switchedOn && store.getState().phase === 'listening') {
+      store.dispatch({ type: 'AUDIO_DONE' });
+    }
+    renderReveal();
   });
 
   // ── Reveal state ───────────────────────────────────────────────────────

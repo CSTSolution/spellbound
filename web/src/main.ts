@@ -19,10 +19,12 @@ import './styles/shell.css';
 import './styles/keypad.css';
 import './styles/parent.css';
 import './styles/mystery.css';
+import './styles/phone-fit.css'; // last: it overrides the phone-size rules above
 
 import { getDefaultEngine } from './audio/engine.js';
 import { createRoundStore } from './store/round.js';
 import { createPracticeEngine } from './store/practice.js';
+import { createRoundAudio } from './lib/round-audio.js';
 import { getDefaultSettings } from './store/settings.js';
 import { mountToyScreen } from './screens/ToyScreen.js';
 import { mountParentScreen } from './screens/ParentScreen.js';
@@ -89,27 +91,22 @@ const practice = createPracticeEngine({
 // Round store
 // ---------------------------------------------------------------------------
 
+const roundAudio = createRoundAudio({
+  engine,
+  // Quiet mode: no voice starts by itself in Spell and Say It; Replay and Space
+  // still speak (quiet-autoplay). Asked at the time the effect runs, like Mystery.
+  isQuiet: () => settings.getState().quietMode,
+  getTarget: () => store.getState().target,
+});
+
 const store = createRoundStore({
   playSfx: (name) => {
     engine.play(name);
   },
 
-  speakWord: async (word) => {
-    // Built-in words play their pre-voiced MP3 (speech if it fails); custom
-    // words that are say words ask /api/say first, with the browser voice as
-    // the fallback (SNAP-6.10, VOICE-9). A round that moved on drops the result.
-    const target = store.getState().target;
-    await engine.speakEntry(target !== null && target.word === word ? target : { word }, {
-      isCurrent: () => store.getState().target?.word === word,
-    });
-  },
+  speakWord: roundAudio.speakWord,
 
-  spellLetters: async (word) => {
-    // Spell out each letter with 400 ms gaps (REQ-1.4).
-    // AudioEngine.playLetterSequence uses speakWithFallback for any letter
-    // whose MP3 is missing, so Say It mode is never silent.
-    await engine.playLetterSequence(word);
-  },
+  spellLetters: roundAudio.spellLetters,
 
   recordSrs: (word, outcome) => {
     practice.record(word, outcome);

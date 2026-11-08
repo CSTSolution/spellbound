@@ -272,3 +272,14 @@ How Kiro was used while building Spellbound. This feeds the submission write-up,
   - **Server stopped:** the toy opened; Spell, Say It and Mystery Word all played; clips and fonts came through the worker; OpenDyslexic loaded when switched on. With the browser's offline signal simulated, Snap a list showed the offline message with typing still available, and the photo controls came back when online again.
   - **Update:** a second build installed and waited while the old version kept running. Progress survived. After closing and reopening the app, the new version took over and only the new cache remained.
 - **Open:** tasks 23 and 24 on the real site and a real phone (install to the home screen, airplane mode), at deployment.
+
+## 2026-11-08: bugfix specs `quiet-autoplay` and `phone-fit`
+- **`quiet-autoplay`:** the steering says quiet mode never plays the voice by itself, but Spell and Say It did. Kiro noticed this while writing the Mystery Word spec and left it for its own fix. Now they start silently, the LCD says `TAP REPLAY TO HEAR!`, and a press still speaks. **Checked by counting real audio starts in the browser:** quiet Spell and Say It start nothing by themselves through a whole round and into the next word; Space plays one clip in Spell and the three letter clips in Say It; with quiet off, the word and sound effects play by themselves as before.
+- **`phone-fit`:** found by measuring during the Mystery Word check. At 375 x 667 the keypad ran 156 px off the screen, and the toy started 162 px down the page. The fix is CSS: the keypad flows as one grid (4 rows, or 5 at 320 px, down from 6), the pack and Grown-ups share a row, and the LCD is tighter. No key shrank. It also fixed keys that were 43.4 px wide at 360 px, under the 44 px rule, which no earlier test caught.
+- **Measured in Mystery Word, the tallest mode:**
+  - 390 x 664: 101 px spare. 375 x 667: 102 px. 360 x 640: 89 px.
+  - 320 x 568: 55 px spare, also with a 10-letter word on one row. With the dyslexia font: 52 px.
+  - Keys at least 44 x 44 px everywhere, no sideways scroll, and the keys still do not move during a round (277.1 px throughout at 320 x 568). Spell was measured at 375 x 667 and seen at 320 x 568; it is shorter than Mystery.
+  - Accepted: with the dyslexia font at 320 px the pack name is cut with an ellipsis. Grown-ups becomes a lock icon there and keeps its accessible name and a 48 px target.
+- **Result:** type-check clean, **1,593 tests pass** on every run, build OK.
+- **Open:** the check in standalone mode on a real phone (`phone-fit` task 10), at deployment. All this was browser device mode, not a real phone.

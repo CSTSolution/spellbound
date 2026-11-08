@@ -135,6 +135,7 @@ export function createToyShell(opts: ToyShellOptions): ToyShellHandle {
     mysteryEl: mysteryDisplay,
     getReducedMotion: () => settings.getState().reducedMotion,
     getRevealLetters,
+    getQuiet: () => settings.getState().quietMode,
     attemptEl: attemptDisplay,
   });
 

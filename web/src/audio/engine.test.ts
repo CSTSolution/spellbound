@@ -14,7 +14,7 @@
  *  7. Audio P1 — fast-check property: quiet mode invariants
  */
 
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import * as fc from 'fast-check';
 import { AudioEngine } from './engine.js';
 import type { AudioBufferLike, AudioBufferSourceNodeLike, FullAudioContextLike, SayFetcher } from './engine.js';
@@ -1064,5 +1064,182 @@ describe('AudioEngine — offline hint for custom words', () => {
     engine.setOnlineProbe(null);
     expect(await engine.speakEntry({ word: 'ghost' })).toBe('audio');
     expect(f.words).toEqual(['ghost']);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 8. stopVoice (quiet-autoplay QA-5.1)
+// ---------------------------------------------------------------------------
+
+describe('AudioEngine — stopVoice (quiet-autoplay QA-5.1)', () => {
+  /** A fake context whose buffer sources can be stopped, with a record of each source. */
+  function ctxWithStops(): {
+    ctx: FullAudioContextLike;
+    rec: FakeCtxRecording;
+    made: AudioBufferSourceNodeLike[];
+    stopped: number[];
+  } {
+    const { ctx, rec } = makeFakeCtx();
+    const made: AudioBufferSourceNodeLike[] = [];
+    const stopped: number[] = [];
+    const base = ctx.createBufferSource.bind(ctx);
+    ctx.createBufferSource = (): AudioBufferSourceNodeLike => {
+      const id = made.length;
+      const source = base();
+      source.stop = (): void => {
+        stopped.push(id);
+      };
+      made.push(source);
+      return source;
+    };
+    return { ctx, rec, made, stopped };
+  }
+
+  /** A fetch that waits until `release()` is called. */
+  function gatedFetch(): { fetchFn: (url: string) => Promise<ArrayBuffer>; release: () => void } {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return {
+      fetchFn: async (_url: string): Promise<ArrayBuffer> => {
+        await gate;
+        return mp3Buffer();
+      },
+      release,
+    };
+  }
+
+  it('stops a clip that was started', async () => {
+    const { ctx, stopped } = ctxWithStops();
+    const engine = new AudioEngine(() => ctx, fakeFetch);
+    await engine.playWord('cat');
+    engine.stopVoice();
+    expect(stopped).toEqual([0]);
+  });
+
+  it('does not stop a clip that has ended', async () => {
+    const { ctx, made, stopped } = ctxWithStops();
+    const engine = new AudioEngine(() => ctx, fakeFetch);
+    await engine.playWord('cat');
+    made[0]?.onended?.();
+    engine.stopVoice();
+    expect(stopped).toEqual([]);
+  });
+
+  it('ignores a source whose stop throws, and does not throw', async () => {
+    const { ctx, made } = ctxWithStops();
+    const engine = new AudioEngine(() => ctx, fakeFetch);
+    await engine.playWord('cat');
+    const first = made[0];
+    if (first === undefined) throw new Error('no source');
+    first.stop = (): void => {
+      throw new Error('already ended');
+    };
+    expect(() => engine.stopVoice()).not.toThrow();
+  });
+
+  it('with nothing playing it does nothing and does not throw', () => {
+    const { ctx, stopped } = ctxWithStops();
+    const engine = new AudioEngine(() => ctx, fakeFetch);
+    expect(() => engine.stopVoice()).not.toThrow();
+    expect(stopped).toEqual([]);
+  });
+
+  it('ends a letter sequence before the next letter', async () => {
+    const { ctx, rec } = ctxWithStops();
+    const engine = new AudioEngine(() => ctx, fakeFetch);
+    // Stop during the first gap.
+    engine._sleepFn = async (): Promise<void> => {
+      engine.stopVoice();
+    };
+    await engine.playLetterSequence('cat');
+    expect(rec.sourcesStarted).toBe(1);
+  });
+
+  it('a letter that was still loading plays nothing, and the sequence ends without speech', async () => {
+    const speak = vi.fn();
+    setSpeechSynthOverride({ speak, cancel: () => undefined });
+    const gated = gatedFetch();
+    const fetched: string[] = [];
+    const { ctx, rec } = ctxWithStops();
+    const engine = new AudioEngine(() => ctx, async (url) => {
+      fetched.push(url);
+      return gated.fetchFn(url);
+    });
+    engine._sleepFn = async (): Promise<void> => undefined;
+
+    const done = engine.playLetterSequence('cat');
+    engine.stopVoice();
+    gated.release();
+    await done;
+
+    expect(rec.sourcesStarted).toBe(0);
+    expect(fetched).toEqual(['/audio/letters/c.mp3']);
+    expect(speak).not.toHaveBeenCalled();
+  });
+
+  it('a request that was still loading returns true (handled) so the caller does not fall back', async () => {
+    const gated = gatedFetch();
+    const { ctx, rec } = ctxWithStops();
+    const engine = new AudioEngine(() => ctx, gated.fetchFn);
+    const played = engine.playWord('cat');
+    engine.stopVoice();
+    gated.release();
+    await expect(played).resolves.toBe(true);
+    expect(rec.sourcesStarted).toBe(0);
+  });
+
+  it('a speakEntry that was still loading stays silent', async () => {
+    const gated = gatedFetch();
+    const { ctx, rec } = ctxWithStops();
+    const engine = new AudioEngine(() => ctx, gated.fetchFn);
+    const result = engine.speakEntry({ word: 'cat', audioUrl: '/audio/words/cat.mp3' });
+    engine.stopVoice();
+    gated.release();
+    await expect(result).resolves.toBe('none');
+    expect(rec.sourcesStarted).toBe(0);
+  });
+
+  it('a clip asked for after stopVoice plays (the stop is not permanent)', async () => {
+    const { ctx, rec } = ctxWithStops();
+    const engine = new AudioEngine(() => ctx, fakeFetch);
+    engine.stopVoice();
+    await engine.playWord('cat');
+    expect(rec.sourcesStarted).toBe(1);
+  });
+
+  it('cancels the browser voice', () => {
+    const cancel = vi.fn();
+    setSpeechSynthOverride({ speak: () => undefined, cancel });
+    const { ctx } = ctxWithStops();
+    const engine = new AudioEngine(() => ctx, fakeFetch);
+    engine.stopVoice();
+    expect(cancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('setQuiet(true) stops the voice once; a repeat of true, and false, stop nothing', async () => {
+    const cancel = vi.fn();
+    setSpeechSynthOverride({ speak: () => undefined, cancel });
+    const { ctx, stopped } = ctxWithStops();
+    const engine = new AudioEngine(() => ctx, fakeFetch);
+    await engine.playWord('cat');
+
+    engine.setQuiet(true);
+    expect(stopped).toEqual([0]);
+    expect(cancel).toHaveBeenCalledTimes(1);
+
+    engine.setQuiet(true);
+    engine.setQuiet(false);
+    expect(cancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('a voice the child asks for after quiet mode went on still plays', async () => {
+    const { ctx, rec } = ctxWithStops();
+    const engine = new AudioEngine(() => ctx, fakeFetch);
+    engine.setQuiet(true);
+    await engine.playWord('cat');
+    await engine.playLetterSequence('ab');
+    expect(rec.sourcesStarted).toBe(3);
   });
 });

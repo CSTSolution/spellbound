@@ -124,11 +124,14 @@ function ghostSvg(expression: GhostExpression): string {
 // Text messages per phase
 // ---------------------------------------------------------------------------
 
-function phaseMessage(state: RoundState): string {
+/** What the LCD says in quiet mode while the child can type: how to hear the word (quiet-autoplay QA-2.3). */
+export const QUIET_HINT = 'TAP REPLAY TO HEAR!';
+
+function phaseMessage(state: RoundState, quiet: boolean): string {
   switch (state.phase) {
     case 'idle':      return 'READY?';
-    case 'listening': return state.mode === 'spell' ? 'LISTEN...' : 'LISTEN UP!';
-    case 'typing':    return state.mode === 'spell' ? 'SPELL IT!' : 'TYPE IT!';
+    case 'listening': return quiet ? QUIET_HINT : state.mode === 'spell' ? 'LISTEN...' : 'LISTEN UP!';
+    case 'typing':    return quiet ? QUIET_HINT : state.mode === 'spell' ? 'SPELL IT!' : 'TYPE IT!';
     case 'feedback-correct': return 'CORRECT!';
     case 'feedback-miss':    return 'TRY AGAIN!';
     case 'reveal':           return 'THE WORD IS:';
@@ -167,6 +170,11 @@ export type GhostDisplayOptions = {
    */
   getRevealLetters: () => string[];
   /**
+   * Whether quiet mode is on. In quiet mode the typing and listening messages
+   * say how to hear the word (`QUIET_HINT`). Default: never quiet.
+   */
+  getQuiet?: () => boolean;
+  /**
    * The AttemptDisplay element to mount inside the LCD strip.
    * Placing it here gives it the black LCD background and therefore
    * the AA contrast required by design.md.
@@ -204,6 +212,7 @@ const STAGE_CLASSES = [0, 1, 2, 3, 4, 5, 6].map((n) => `ghost--stage-${n.toStrin
  */
 export function createGhostDisplay(opts: GhostDisplayOptions): GhostDisplayHandle {
   const { store, mystery, mysteryEl, getReducedMotion, getRevealLetters, attemptEl } = opts;
+  const getQuiet = opts.getQuiet ?? ((): boolean => false);
 
   // ── Root: the LCD strip ────────────────────────────────────────────────
   const root = document.createElement('div');
@@ -269,7 +278,7 @@ export function createGhostDisplay(opts: GhostDisplayOptions): GhostDisplayHandl
   function renderRound(): void {
     const state = store.getState();
     const expression = phaseExpression(state);
-    const message = phaseMessage(state);
+    const message = phaseMessage(state, getQuiet());
     const reducedMotion = getReducedMotion();
 
     root.dataset['view'] = 'round';

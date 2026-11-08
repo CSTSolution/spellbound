@@ -14,7 +14,7 @@
  *   E5 — Keyboard-only: Enter submits and grades
  *   E6 — Quiet mode: SFX handler not called for key press
  *   E7 — Reduced motion: .ghost--bounce class is absent on correct feedback
- *   E8 — Quiet mode does not suppress letter/word TTS
+ *   E8 — Quiet mode: the reducer still emits the voice effect (the handler decides)
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -398,16 +398,20 @@ describe('E7 — reduced motion disables animation classes', () => {
 });
 
 // ---------------------------------------------------------------------------
-// E8 — Quiet mode does NOT suppress word/letter TTS
+// E8 — Quiet mode and the effects the reducer emits
 // ---------------------------------------------------------------------------
+// The reducer (and the store) do not read settings: START still emits the voice
+// effect in quiet mode. Whether it makes a sound is decided by the handler,
+// `createRoundAudio` (round-audio.test.ts, ToyScreen.quiet.test.ts). The
+// handlers in this file are plain spies, so they see the effect.
 
-describe('E8 — quiet mode does not suppress TTS', () => {
-  it('spellLetters is still called in say-it mode with quietMode=true', () => {
+describe('E8 — quiet mode does not change the effects the reducer emits', () => {
+  it('spellLetters is still emitted in say-it mode with quietMode=true; the handler decides', () => {
     const { handlers, beginRound } = makeRig({ mode: 'say-it', quietMode: true });
 
     beginRound('cat');
 
-    // Quiet mode must not prevent spellLetters from being invoked (REQ-2.5, REQ-5.1)
+    // The store passes the effect on; silence in quiet mode is the handler's rule (QA-1.4).
     expect(handlers.spellLetters).toHaveBeenCalled();
   });
 });

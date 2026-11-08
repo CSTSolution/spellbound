@@ -272,7 +272,7 @@ class AudioEngine {
 
 - **Dependency injection:** the `AudioContext` factory is injected into the constructor, making the engine fully testable in Node with a fake.
 - **Lazy singleton:** `web/src/audio/engine.ts` also exports a `getDefaultEngine()` helper that creates (once) an `AudioEngine` backed by the real browser `AudioContext`, resuming it on first user gesture.
-- **Quiet mode:** suppresses all SFX (`play`), but `playWord` and `playLetter` still work — TTS speech is never suppressed (REQ-2.5, REQ-5.1).
+- **Quiet mode:** suppresses all SFX (`play`), but `playWord` and `playLetter` still work — a voice the child asks for is never suppressed (REQ-2.5, REQ-5.1). A voice the round would start by itself is skipped by its caller (`lib/round-audio.ts`), and switching quiet mode on stops the voice that is playing (`stopVoice`). See `.kiro/specs/quiet-autoplay/`.
 - **Missing audio:** if a word or letter MP3 is missing or the fetch fails, the promise resolves quietly and calls `onError` if set; it never rejects or throws.
 
 ### Property-based test for audio (fast-check)

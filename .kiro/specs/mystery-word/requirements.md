@@ -118,7 +118,7 @@ Related: `docs/BRIEF.md` item 4; `.kiro/steering/product.md` (v1 scope 5, tone, 
 
 **MYST-8.3** Hear it SHALL cost nothing: no change to the guessed letters, the wrong count, the ghost, the tries left or the timers, and no limit on how often it is pressed.
 
-**MYST-8.4** Quiet mode (steering design.md, sound rules): THE system SHALL suppress all sounds except the voice, and SHALL NOT start the voice of the word by itself. So in quiet mode THE end-of-round word SHALL NOT be spoken by itself (the word is on the LCD, and the voice counts as done, MYST-7.1); Hear it, Space and the letter clip of a key press are taps by the child and SHALL still play. Spell and Say It SHALL NOT change (see MYST-17.2).
+**MYST-8.4** Quiet mode (steering design.md, sound rules): THE system SHALL suppress all sounds except the voice, and SHALL NOT start the voice of the word by itself. So in quiet mode THE end-of-round word SHALL NOT be spoken by itself (the word is on the LCD, and the voice counts as done, MYST-7.1); Hear it, Space and the letter clip of a key press are taps by the child and SHALL still play. Spell and Say It follow the same rule since the `quiet-autoplay` bugfix (see MYST-17.2).
 
 ## MYST-9 Word choice: the shuffled bag
 
@@ -234,6 +234,6 @@ Found by playing the mode by hand (task 22): the top of the keypad moved by 28 p
 
 **MYST-17.1** Not in this spec: any change to the practice engine, cards, mastery labels or the parent view; scores, stars, streaks or "words found" counts; a different number of tries; hints that cost tries; spoken spelling of the missing letters; difficulty levels; sharing; new built-in words; server changes; changes to the `.env` files, `.git`, `server/` or `docs/KIRO-LOG.md`.
 
-**MYST-17.2** Spell and Say It are unchanged. In particular, their handling of quiet mode is unchanged. (The steering says the word is not played by itself in quiet mode; the existing Spell and Say It code plays it. Mystery follows the steering, MYST-8.4. Bringing the other modes in line is a separate bugfix.)
+**MYST-17.2** This spec does not change Spell and Say It. (The steering says the word is not played by itself in quiet mode. Mystery follows it, MYST-8.4. Spell and Say It were brought in line later by the separate bugfix `.kiro/specs/quiet-autoplay/`.)
 
 **MYST-17.3** `.kiro/steering/design.md` accessibility rule 3 names the Spell, Say It and Mystery Word flows (updated together with this spec, at the request of the human). Mystery meets the same rule (MYST-2.1, MYST-8.2): each letter key is one guess, Space is Hear it, and Backspace and Enter do nothing (MYST-2.3).

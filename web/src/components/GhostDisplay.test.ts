@@ -152,3 +152,97 @@ describe('GhostDisplay — destroy', () => {
     expect(() => ghost.destroy()).not.toThrow();
   });
 });
+
+// ---------------------------------------------------------------------------
+// quiet-autoplay: the LCD says how to hear the word (QA-2.3, QA-5.5, QA-7)
+// ---------------------------------------------------------------------------
+
+describe('GhostDisplay — quiet mode message', () => {
+  function quietRig(getQuiet?: () => boolean) {
+    const round = createRoundStore({
+      playSfx: vi.fn(),
+      speakWord: () => new Promise<void>(() => undefined),
+      spellLetters: () => new Promise<void>(() => undefined),
+      recordSrs: vi.fn(),
+      scheduleTimer: () => () => undefined,
+    });
+    const mystery = createMysteryStore({
+      playSfx: () => undefined,
+      speakLetter: () => Promise.resolve(),
+      speakWord: () => new Promise<void>(() => undefined),
+      scheduleTimer: () => () => undefined,
+    });
+    const ghost = createGhostDisplay({
+      store: round,
+      mystery,
+      mysteryEl: createMysteryDisplay({ mystery }),
+      getReducedMotion: () => false,
+      getRevealLetters: () => [],
+      ...(getQuiet === undefined ? {} : { getQuiet }),
+    });
+    const text = (): string => ghost.element.querySelector('.lcd-text--dim')?.textContent ?? '';
+    return { round, ghost, text };
+  }
+
+  /** The message of every phase of one Spell or Say It round, ending at the reveal. */
+  function messages(getQuiet?: () => boolean, mode: 'spell' | 'say-it' = 'spell'): string[] {
+    const { round, text } = quietRig(getQuiet);
+    const out: string[] = [text()];
+    round.dispatch({ type: 'START', entry: { word: 'cat' }, mode });
+    out.push(text());
+    round.dispatch({ type: 'AUDIO_DONE' });
+    out.push(text());
+    round.dispatch({ type: 'LETTER', letter: 'x' });
+    round.dispatch({ type: 'SUBMIT' });
+    out.push(text());
+    round.dispatch({ type: 'FEEDBACK_DONE' });
+    round.dispatch({ type: 'LETTER', letter: 'x' });
+    round.dispatch({ type: 'SUBMIT' });
+    out.push(text());
+    return out;
+  }
+
+  it.each(['spell', 'say-it'] as const)('quiet: listening and typing say how to hear the word (%s)', (mode) => {
+    const out = messages(() => true, mode);
+    expect(out[1]).toBe('TAP REPLAY TO HEAR!');
+    expect(out[2]).toBe('TAP REPLAY TO HEAR!');
+  });
+
+  it('quiet: the other phases keep their message', () => {
+    const quiet = messages(() => true);
+    expect(quiet[0]).toBe('READY?');
+    expect(quiet[3]).toBe('TRY AGAIN!');
+    expect(quiet[4]).toBe('THE WORD IS:');
+  });
+
+  it('the hint is short enough for one LCD line at 320 px (at most 20 characters)', () => {
+    expect('TAP REPLAY TO HEAR!'.length).toBeLessThanOrEqual(20);
+  });
+
+  it.each(['spell', 'say-it'] as const)('not quiet, or no getQuiet: the old messages (%s)', (mode) => {
+    const never = messages(undefined, mode);
+    const off = messages(() => false, mode);
+    expect(off).toEqual(never);
+    expect(never).toEqual([
+      'READY?',
+      mode === 'spell' ? 'LISTEN...' : 'LISTEN UP!',
+      mode === 'spell' ? 'SPELL IT!' : 'TYPE IT!',
+      'TRY AGAIN!',
+      'THE WORD IS:',
+    ]);
+  });
+
+  it('follows a change of the setting at the next render, in the same round (QA-5.5)', () => {
+    let quiet = false;
+    const { round, ghost, text } = quietRig(() => quiet);
+    round.dispatch({ type: 'START', entry: { word: 'cat' }, mode: 'spell' });
+    round.dispatch({ type: 'AUDIO_DONE' });
+    expect(text()).toBe('SPELL IT!');
+    quiet = true;
+    ghost.triggerRevealUpdate();
+    expect(text()).toBe('TAP REPLAY TO HEAR!');
+    quiet = false;
+    ghost.triggerRevealUpdate();
+    expect(text()).toBe('SPELL IT!');
+  });
+});

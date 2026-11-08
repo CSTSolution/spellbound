@@ -60,6 +60,19 @@ export function hasSpeechVoice(): boolean {
   }
 }
 
+/**
+ * Stop the browser voice that is speaking, and drop what is queued
+ * (quiet-autoplay QA-5.1). The cancelled utterance fires `onend` or `onerror`,
+ * which resolves its `speakWithFallback` promise. Never throws.
+ */
+export function cancelSpeech(): void {
+  try {
+    getSynth()?.cancel();
+  } catch {
+    // A broken or blocked voice API is silent already.
+  }
+}
+
 /** Inject a fake SpeechSynthesis implementation (for tests). */
 export function setSpeechSynthOverride(synth: SpeechSynthesisLike | null): void {
   _synthOverride = synth;

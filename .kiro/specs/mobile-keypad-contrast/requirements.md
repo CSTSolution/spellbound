@@ -2,6 +2,12 @@
 
 Supplements `toy-core` requirements for the keypad layout redesign.
 
+> Note (`phone-fit`): up to 479 px wide the rows below are flowed by CSS into one
+> grid, so ⌫ and ↵ share the last row with the last letters (V W X Y Z ⌫ ↵ at
+> 7 columns; Y Z ⌫ ↵ at 6). The key order, the DOM rows, `--row-cols`, the
+> 6-column switch below 360 px and every key size are unchanged. At 360 px the
+> keys are now 44.6 px wide (the page gutter is 4 px). See `.kiro/specs/phone-fit/`.
+
 ---
 
 ## REQ-K1 Minimum touch target on all supported viewports

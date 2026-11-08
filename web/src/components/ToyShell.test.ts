@@ -108,3 +108,20 @@ describe('createToyShell', () => {
     expect(() => shell.destroy()).not.toThrow();
   });
 });
+
+// phone-fit: up to 479 px phone-fit.css draws the shell as a grid with named areas
+// (lcd, settings + replay, keypad). The areas are given to the children by class,
+// and the DOM order is the tab order, so both are fixed here.
+describe('createToyShell — structure that phone-fit.css relies on', () => {
+  it('has settings, LCD, Replay and keypad as direct children, in that order', () => {
+    const { shell } = rig();
+    const classes = Array.from(shell.element.children).map((c) => c.classList[0]);
+    expect(classes).toEqual(['shell-settings', 'lcd-strip', 'replay-btn', 'keypad']);
+  });
+
+  it('has the three settings buttons in the settings row', () => {
+    const { shell } = rig();
+    const buttons = shell.element.querySelectorAll('.shell-settings > button.shell-icon-btn');
+    expect(buttons).toHaveLength(3);
+  });
+});

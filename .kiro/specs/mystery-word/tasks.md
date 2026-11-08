@@ -145,7 +145,7 @@ Rules for every task: TypeScript strict, no `any`, named exports only, `kebab-ca
   → Refs: MYST-4.4, MYST-9.7, MYST-10, MYST-13.5, MYST-16.5.
 
 - [x] **24. Notes for the human**
-  Tell the human: (a) steering `design.md` accessibility rule 3 now names Mystery Word too (done in this run, MYST-17.3); (b) in the existing code Spell and Say It play the voice in quiet mode while the steering says they should not, and Mystery follows the steering (MYST-17.2); (c) a rebuilt toy screen starts a new bag, so the first word after a pack change can equal the last word before it (D7). Do not touch `docs/KIRO-LOG.md`.
+  Tell the human: (a) steering `design.md` accessibility rule 3 now names Mystery Word too (done in this run, MYST-17.3); (b) at the time, Spell and Say It played the voice in quiet mode while the steering says they should not, and Mystery followed the steering (MYST-17.2); this gap was closed later by `.kiro/specs/quiet-autoplay/`; (c) a rebuilt toy screen starts a new bag, so the first word after a pack change can equal the last word before it (D7). Do not touch `docs/KIRO-LOG.md`.
   → Refs: MYST-17.
 
 ---

@@ -3,7 +3,7 @@
  *
  * Holds the three persistent user preferences:
  *   - reducedMotion: suppress animations
- *   - quietMode: suppress SFX (TTS/letter audio is never muted)
+ *   - quietMode: suppress SFX and the voice that starts by itself (a voice the child asks for still plays)
  *   - dyslexiaFont: swap non-LCD text to a dyslexia-friendly font stack
  *
  * All localStorage access is wrapped in try/catch so the app works in

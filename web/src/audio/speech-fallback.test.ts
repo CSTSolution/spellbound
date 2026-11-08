@@ -7,6 +7,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
   speakWithFallback,
   speakLettersWithFallback,
+  cancelSpeech,
   setSpeechSynthOverride,
   setUtteranceFactory,
   type SpeechSynthesisLike,
@@ -144,5 +145,29 @@ describe('setSpeechSynthOverride', () => {
     setSpeechSynthOverride(null);
     await speakWithFallback('test');
     expect(speakSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe('cancelSpeech (quiet-autoplay QA-5.1)', () => {
+  it('calls cancel once on the synth', () => {
+    const cancel = vi.fn();
+    setSpeechSynthOverride({ speak: () => undefined, cancel });
+    cancelSpeech();
+    expect(cancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not throw when there is no synth', () => {
+    setSpeechSynthOverride(null);
+    expect(() => cancelSpeech()).not.toThrow();
+  });
+
+  it('does not throw when cancel throws', () => {
+    setSpeechSynthOverride({
+      speak: () => undefined,
+      cancel: () => {
+        throw new Error('blocked');
+      },
+    });
+    expect(() => cancelSpeech()).not.toThrow();
   });
 });
