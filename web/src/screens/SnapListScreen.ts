@@ -24,6 +24,7 @@
 
 import type { ApiClient } from '../lib/api-client.js';
 import { defaultClock, type Clock } from '../lib/clock.js';
+import type { OnlineStatus } from '../lib/online-status.js';
 import type { DownscaleResult } from '../lib/image-downscale.js';
 import { buildCustomPack, type CustomPackStore } from '../lib/custom-packs.js';
 import { BUSY_ALMOST_AFTER_MS, BUSY_SLOW_AFTER_MS, MSG, uploadErrorMessage } from '../lib/snap-messages.js';
@@ -42,6 +43,11 @@ export type SnapListDeps = {
   confirm?: (message: string) => boolean;
   /** Timers for the busy messages. Default: the global timers. */
   clock?: Clock;
+  /**
+   * The offline hint. While it says offline, the capture stage shows the
+   * offline message and no photo controls (PWA-7.2, PWA-7.3).
+   */
+  online?: Pick<OnlineStatus, 'isOffline' | 'subscribe'>;
 };
 
 export function mountSnapListScreen(container: HTMLElement, deps: SnapListDeps): () => void {
@@ -55,6 +61,10 @@ export function mountSnapListScreen(container: HTMLElement, deps: SnapListDeps):
   let inflight: AbortController | null = null;
   let alive = true;
   let busyTimers: unknown[] = [];
+  let stage: 'capture' | 'busy' | 'review' | 'saved' = 'capture';
+  /** What the capture stage was last asked to show (the offline message only overrides it). */
+  let lastMessage = '';
+  let lastOffer = false;
 
   /** Stop the busy-message timers. Safe to call at any time. */
   function clearBusyTimers(): void {
@@ -107,16 +117,27 @@ export function mountSnapListScreen(container: HTMLElement, deps: SnapListDeps):
     return { label, input };
   }
 
-  function showCapture(message = '', offerManual = false): void {
+  function showCapture(requestedMessage = '', requestedOffer = false): void {
+    stage = 'capture';
+    // Remember what was asked for; the offline message only overrides what is shown.
+    lastMessage = requestedMessage;
+    lastOffer = requestedOffer;
+    const offline = deps.online?.isOffline() === true;
+    const message = offline ? MSG.offline : requestedMessage;
+    const offerManual = offline ? true : requestedOffer;
+
     const heading = textEl('h2', 'panel-title', 'Snap a list');
     const notice = textEl('p', 'notice', MSG.privacy);
     notice.setAttribute('role', 'note');
 
-    const take = fileControl('📷', 'Take a photo', true);
-    const choose = fileControl('🖼️', 'Choose a photo', false);
+    // Offline: no photo controls (reading a photo needs the internet, PWA-7.2).
     const photoRow = document.createElement('div');
     photoRow.className = 'panel-actions';
-    photoRow.append(take.label, choose.label);
+    if (!offline) {
+      const take = fileControl('📷', 'Take a photo', true);
+      const choose = fileControl('🖼️', 'Choose a photo', false);
+      photoRow.append(take.label, choose.label);
+    }
 
     const status = textEl('p', 'lcd-line', '');
     status.setAttribute('role', 'status');
@@ -133,7 +154,7 @@ export function mountSnapListScreen(container: HTMLElement, deps: SnapListDeps):
     actions.className = 'panel-actions';
     actions.append(manual, backButton());
 
-    setStage([heading, notice, photoRow, status, actions]);
+    setStage(offline ? [heading, notice, status, actions] : [heading, notice, photoRow, status, actions]);
     // Write the message after the live region is in the page, so it is announced.
     setText(status, message);
   }
@@ -144,6 +165,11 @@ export function mountSnapListScreen(container: HTMLElement, deps: SnapListDeps):
     const file = count === 1 ? files?.item(0) ?? null : null;
     input.value = '';
     if (count === 0) return;
+    // Offline hint set: make no request and say so (PWA-7.3).
+    if (deps.online?.isOffline() === true) {
+      showCapture();
+      return;
+    }
     if (file === null) {
       showCapture(MSG.oneFile);
       return;
@@ -181,6 +207,7 @@ export function mountSnapListScreen(container: HTMLElement, deps: SnapListDeps):
 
   // ── Busy ───────────────────────────────────────────────────────────────
   function showBusy(ctrl: AbortController): void {
+    stage = 'busy';
     const heading = textEl('h2', 'panel-title', 'Reading the photo');
     const status = textEl('p', 'lcd-line lcd-line--busy', '');
     status.setAttribute('role', 'status');
@@ -213,6 +240,7 @@ export function mountSnapListScreen(container: HTMLElement, deps: SnapListDeps):
 
   // ── Review ─────────────────────────────────────────────────────────────
   function showReview(words: string[]): void {
+    stage = 'review';
     const review = createWordReview({
       words,
       onCancel: () => showCapture(),
@@ -236,6 +264,7 @@ export function mountSnapListScreen(container: HTMLElement, deps: SnapListDeps):
 
   // ── Saved ──────────────────────────────────────────────────────────────
   function showSaved(packId: string, title: string, memoryOnly: boolean): void {
+    stage = 'saved';
     const heading = textEl('h2', 'panel-title', 'Saved!');
     const text = textEl('p', 'panel-text', '');
     setText(text, `Your list "${title}" is ready to play.`);
@@ -260,10 +289,26 @@ export function mountSnapListScreen(container: HTMLElement, deps: SnapListDeps):
     setStage(nodes);
   }
 
+  // ── Offline hint ───────────────────────────────────────────────────────
+  // The capture stage follows the hint. A running upload is aborted at once when
+  // the hint is set: no 45 s wait, and not the Cancel message (PWA-7.3).
+  function onOnlineChange(offline: boolean): void {
+    if (!alive) return;
+    if (stage === 'capture') {
+      showCapture(lastMessage, lastOffer);
+    } else if (stage === 'busy' && offline) {
+      inflight?.abort();
+      inflight = null;
+      showCapture(); // the offline message, with manual entry offered
+    }
+  }
+  const unsubscribeOnline = deps.online?.subscribe(onOnlineChange);
+
   showCapture();
 
   return () => {
     alive = false;
+    unsubscribeOnline?.();
     inflight?.abort();
     inflight = null;
     cleanupStage();

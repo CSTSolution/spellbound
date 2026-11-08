@@ -20,9 +20,9 @@ The UI must feel like a physical object, not a flat app.
 
 ## Typography
 
-- LCD display text: `VT323` (Google Fonts), fallback `monospace`. All caps. Letter-spacing `0.1em`.
-- UI labels (key legends, mode names): `Nunito` or `Fredoka One`, fallback `sans-serif`. Rounded, friendly, high legibility for children.
-- Dyslexia-friendly option: swap body/label font to `OpenDyslexic` when user toggles the setting. Store preference in `localStorage`.
+- LCD display text: `VT323` (self-hosted woff2), fallback `monospace`. All caps. Letter-spacing `0.1em`.
+- UI labels (key legends, mode names): `Nunito` (self-hosted woff2) or `Fredoka One`, fallback `sans-serif`. Rounded, friendly, high legibility for children.
+- Dyslexia-friendly option: swap body/label font to `OpenDyslexic` (self-hosted woff2, the author's unmodified files) when user toggles the setting. Store preference in `localStorage`.
 - Minimum body text size: `16px`. LCD display text: `24px` minimum on mobile.
 
 ## Sound rules

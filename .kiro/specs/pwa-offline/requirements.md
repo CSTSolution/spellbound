@@ -1,16 +1,16 @@
 # Requirements: pwa-offline
 
-Spellbound is described as an offline-first PWA, but today it has no web manifest and no service worker, and its two fonts come from a third-party host. This spec makes the app installable and makes it open and play with no network after one visit. Network-only features (Snap a list, the `/api/say` voice of a custom word) say so kindly. An update never interrupts a child.
+Spellbound is described as an offline-first PWA, but today it has no web manifest and no service worker, and its two fonts come from a third-party host. Its "dyslexia-friendly font" switch also loads no font file. This spec makes the app installable and makes it open and play with no network after one visit. Network-only features (Snap a list, the `/api/say` voice of a custom word) say so kindly. An update never interrupts a child.
 
 This spec covers:
 - the web manifest, the icons (SVG source and generated PNG), and the iOS meta tags (Part A),
 - a small hand-written service worker: a precache made at build time from the real build output, a pure routing rule, a safe install, a safe update, and cleanup (Part B),
-- self-hosting the two fonts so they work offline and no request goes to a third party (Part C),
+- self-hosting the fonts (VT323, Nunito and OpenDyslexic) so they work offline and no request goes to a third party (Part C),
 - registration of the worker in the production build only (Part D),
 - the offline-aware behaviour of Snap a list and of the voice of a custom word (Part E),
 - the build step, the tests, the deployment notes and the steering amendments (Part F).
 
-It does not cover: any change to the server, the guard, `/api/*` routes or the practice engine; new word packs; a "you have an update" screen; push notifications, background sync or any analytics; caching of custom-word voices or photos; the OpenDyslexic font file (see PWA-3.5); sharing lists by link.
+It does not cover: any change to the server, the guard, `/api/*` routes or the practice engine; new word packs; a "you have an update" screen; push notifications, background sync or any analytics; caching of custom-word voices or photos; sharing lists by link.
 
 Conventions: EARS keywords (WHEN, WHILE, IF, WHERE, THE system SHALL) in capitals. IDs are `PWA-n.m`.
 - *Build output*: the folder `dist/` that `vite build web` writes (it includes the copy of `web/public/`).
@@ -82,15 +82,15 @@ Related: `docs/BRIEF.md` (architecture: "static PWA … offline once loaded"); `
 
 **PWA-3.1** THE app SHALL NOT request any font, style sheet or other file from a third-party host. The `@import url('https://fonts.googleapis.com/…')` line in `web/src/styles/base.css` and the `preconnect` links to `fonts.googleapis.com` and `fonts.gstatic.com` in `web/index.html` SHALL be removed.
 
-**PWA-3.2** THE fonts VT323 (weight 400) and Nunito (weights 600 and 700) SHALL be served from our own origin as `woff2` files, declared with `@font-face` in `web/src/styles/fonts.css` with `font-display: swap` and the Latin `unicode-range`. The files SHALL be in `web/src/assets/fonts/` so the build emits them with content-hashed names and the precache lists them.
+**PWA-3.2** THE fonts VT323 (weight 400), Nunito (weights 600 and 700) and OpenDyslexic (Regular 400 and Bold 700) SHALL be served from our own origin as `woff2` files, declared with `@font-face` in `web/src/styles/fonts.css` with `font-display: swap`. VT323 and Nunito use the Latin `unicode-range`. OpenDyslexic SHALL have NO `unicode-range`. The files SHALL be in `web/src/assets/fonts/` so the build emits them with content-hashed names and the precache lists them. The five file names are exactly: `vt323-latin-400-normal.woff2`, `nunito-latin-600-normal.woff2`, `nunito-latin-700-normal.woff2`, `OpenDyslexic-Regular.woff2`, `OpenDyslexic-Bold.woff2`.
 
-**PWA-3.3** EACH font SHALL be used within its licence. Both are published under the SIL Open Font License 1.1. THE repository SHALL contain the licence text and the copyright line of each font next to its files (`web/src/assets/fonts/OFL-VT323.txt`, `OFL-Nunito.txt`), the fonts SHALL not be sold on their own, and IF a licence reserves a font name, THEN a file made by subsetting SHALL NOT keep that name unless the licence allows it. The README credits section SHALL name both fonts and their licence. (Task 1 asks the human to confirm the licences from the fonts' own repositories; this run could not.)
+**PWA-3.3** EACH font SHALL be used within its licence. All three are published under the SIL Open Font License 1.1. VT323 and Nunito reserve no font name. OpenDyslexic reserves the name "OpenDyslexic", so its two files SHALL be the author's own files, unmodified (not subset, not converted, not renamed). THE repository SHALL contain the licence text and the copyright line of each font next to its files (`web/src/assets/fonts/OFL-VT323.txt`, `OFL-Nunito.txt`, `OFL-OpenDyslexic.txt`) and `SOURCES.md` with where each file came from. The fonts SHALL not be sold on their own. The README credits section SHALL name all three fonts and their licence, and SHALL say the OpenDyslexic files are unmodified. (The human confirmed the licences and placed the files; task 3 is done.)
 
 **PWA-3.4** THE font stacks in `tokens.css` (`--font-lcd`, `--font-ui`) SHALL keep their fallbacks, so text is readable while a font loads.
 
-**PWA-3.5** THE dyslexia-friendly stack (`--font-dyslexia`) SHALL NOT change in this spec. It has never loaded a font file; it uses the font if the device has it and falls back to the installed fonts. Offline it behaves exactly as online. (Bundling OpenDyslexic is an open point for the human, not part of this spec.)
+**PWA-3.5** THE dyslexia-friendly switch SHALL really change the font. `--font-dyslexia` SHALL keep its name and its fallbacks (`'OpenDyslexic', 'Lexend', 'Comic Sans MS', system-ui, sans-serif`). Because `fonts.css` declares the family `OpenDyslexic` (Regular 400, Bold 700), the browser loads the file only when the switch is on and some text uses the family; with the switch off, no OpenDyslexic file is requested. THE worker SHALL precache both files (PWA-2.7 already includes them) so the switch works offline.
 
-**PWA-3.6** A test SHALL fail if any CSS or HTML file under `web/` contains an `http://` or `https://` reference to a font or style host (`fonts.googleapis.com`, `fonts.gstatic.com`, or any `@import url(http…`), or if a `url()` in `fonts.css` names a file that does not exist.
+**PWA-3.6** A test SHALL fail if any CSS or HTML file under `web/` contains an `http://` or `https://` reference to a font or style host (`fonts.googleapis.com`, `fonts.gstatic.com`, or any `@import url(http…`), if a `url()` in `fonts.css` names a file that does not exist, or if any of the five font files of PWA-3.2 or the three licence files is missing or is not referenced (the five by `fonts.css`).
 
 ## PWA-4 What the worker may touch (Part B, hard rules)
 
@@ -166,7 +166,7 @@ Related: `docs/BRIEF.md` (architecture: "static PWA … offline once loaded"); `
 
 **PWA-9.1** `npm run build` SHALL run `vite build web` and then `tsx scripts/pwa/build-sw.ts`. The second step SHALL walk `dist/`, hash each file with SHA-256, make the plan with the pure function, check the build (PWA-9.2), bundle `web/src/sw/sw.ts` into `dist/sw.js` with the plan baked in, and print the file count, the byte total and the cache name. On any failed check it SHALL exit non-zero and SHALL NOT leave a `dist/sw.js`.
 
-**PWA-9.2** THE build check SHALL fail if: `index.html` is missing; any of the 126 clips is missing; no `.woff2` file is present for each of VT323, Nunito 600 and Nunito 700 (checked through `fonts.css` in `dist`); `manifest.webmanifest` or any icon it names is missing; the plan contains a path under `/api/`; `dist` CSS or HTML names a third-party font host; or the total is over 4 MiB.
+**PWA-9.2** THE build check SHALL fail if: `index.html` is missing; any of the 126 clips is missing; fewer than five `.woff2` files are named by the `dist` CSS or any of them is not in the plan (VT323, Nunito 600, Nunito 700, OpenDyslexic Regular, OpenDyslexic Bold; checked through `fonts.css` in `dist`); `manifest.webmanifest` or any icon it names is missing; the plan contains a path under `/api/`; `dist` CSS or HTML names a third-party font host; or the total is over 4 MiB.
 
 **PWA-9.3** THE pure parts SHALL be in `shared/logic/` with fast-check property tests: `pwa-route.ts` (routing, cleanup names, response check) and `pwa-precache.ts` (plan, name, exclusions). They SHALL have no I/O, no timers, no DOM, no hashing implementation (the hash function is passed in) and SHALL import nothing from `web/` or `server/`.
 
@@ -180,17 +180,19 @@ Related: `docs/BRIEF.md` (architecture: "static PWA … offline once loaded"); `
 
 ## PWA-10 Deployment and steering (Part F)
 
-**PWA-10.1** THE design SHALL give the deployment notes for the human (design section 13): the cache headers for `sw.js`, the manifest, the shell and the hashed assets; the scope; the check that the host does not inject scripts; and the question of how `/api` reaches the VPS. No server code SHALL be changed.
+**PWA-10.1** THE app SHALL be served from one origin, `https://spellbound.cstsolution.com`: Caddy on our VPS serves `dist/` and proxies `/api` to the Node server on `127.0.0.1`. Cloudflare Pages is not used. THE design SHALL give the deployment notes for the human (design section 13) as Caddy configuration: the cache headers for `sw.js`, the manifest, the shell and the hashed assets; the scope; what `/index.html` and a missing file return (a missing file SHALL be a real 404, never the shell, so a stale HTML page cannot be stored as a font or a clip); the `/api` route with `header_up X-Client-IP {client_ip}`; and the check that nothing injects scripts into the page. No `_headers` file SHALL be created. No server code SHALL be changed.
 
-**PWA-10.2** THE steering SHALL be amended in the first task: `tech.md` folder layout (`web/src/sw/`, `web/public/icons/`, `scripts/pwa/`) and a short "Offline" note; `design.md` typography line "VT323 (Google Fonts)" becomes "VT323 (self-hosted woff2)" and the same for Nunito; the stale comment in `tokens.css` about third-party fonts is corrected.
+**PWA-10.2** THE steering SHALL be amended in the first task: `tech.md` folder layout (`web/src/sw/`, `web/public/icons/`, `scripts/pwa/`), a short "Offline" note, and the hosting row (Caddy on the VPS, not Cloudflare Pages); `docs/BRIEF.md` and `README.md` say the same about hosting; `design.md` typography line "VT323 (Google Fonts)" becomes "VT323 (self-hosted woff2)" and the same for Nunito and OpenDyslexic; the stale comment in `tokens.css` about third-party fonts is corrected.
 
 **PWA-10.3** Agents cannot edit `.kiro/hooks`. No hook is part of this spec.
+
+**PWA-10.4** AFTER the build, the human SHALL run a real offline test in a browser with `vite preview` (tasks.md, task 25): load the page, reload it so the worker controls the page, stop the server, reload again, and play. This is the check that the whole feature works; no automated test can replace it.
 
 ## Out of scope
 
 - A visible "update available" or "ready for offline" message (PWA-2.8, PWA-5.5).
 - Caching custom-word voices or any `/api/*` answer in the worker or in IndexedDB.
-- Bundling the OpenDyslexic file (PWA-3.5).
+- Subsetting, converting or modifying the OpenDyslexic files (its licence reserves the name; PWA-3.3).
 - The Vietnamese subset of the fonts (the interface is English; custom words are `[A-Za-z'-]`).
 - Splash screens for iOS, screenshots, shortcuts, share target.
 - Deployment to production (the human does it with the notes).

@@ -1,8 +1,7 @@
 /**
  * base.css — Global resets and body defaults for Spellbound.
+ * Fonts are self-hosted: see fonts.css (imported first in main.ts).
  */
-
-@import url('https://fonts.googleapis.com/css2?family=VT323&family=Nunito:wght@600;700&display=swap');
 
 *,
 *::before,
@@ -33,7 +32,7 @@ body {
 /* Dyslexia-friendly font swap — activated by data-dyslexia-font="true" on <html>
    Applied to all non-LCD text: body copy, buttons, labels.
    Wider letter-spacing (0.05em) and word-spacing (0.1em) aid readability.
-   No font file is loaded — the stack falls through to whatever is installed. */
+   OpenDyslexic is self-hosted (fonts.css); the stack falls back if it cannot load. */
 html[data-dyslexia-font='true'] body,
 html[data-dyslexia-font='true'] button:not(.key):not(.lcd-text),
 html[data-dyslexia-font='true'] .shell-settings,

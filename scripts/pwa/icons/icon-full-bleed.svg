@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!-- Spellbound icon, full-bleed version (maskable and Apple touch icon).
+       The orange fills the whole square. ALL visible art is inside the central
+       circle of radius 204.8 (80 % of the width), the maskable safe zone:
+       - LCD, rounded corner farthest point: about 199 from the centre;
+       - keys, farthest corner: about 195 from the centre.
+       Flat shapes only; no text, no image. Our own art. -->
+
+  <rect x="0" y="0" width="512" height="512" fill="#E8650A"/>
+
+  <!-- LCD window. -->
+  <rect x="116" y="90" width="280" height="236" rx="44" fill="#0A0A0A"/>
+
+  <!-- Soft green glow behind the ghost. -->
+  <circle cx="256" cy="208" r="100" fill="#6EFF6E" opacity="0.18"/>
+
+  <!-- The ghost at its natural size, moved down 18 to centre it in the LCD. -->
+  <g transform="translate(0 18)">
+    <ellipse cx="176" cy="222" rx="20" ry="12" transform="rotate(25 176 222)" fill="#E8F4FF"/>
+    <ellipse cx="336" cy="176" rx="22" ry="12" transform="rotate(-40 336 176)" fill="#E8F4FF"/>
+    <path fill="#E8F4FF" d="M181 280 L181 180 C181 120 215 86 256 86 C297 86 331 120 331 180 L331 280 Q312.25 308 293.5 280 Q274.75 252 256 280 Q237.25 308 218.5 280 Q199.75 252 181 280 Z"/>
+    <circle cx="212" cy="200" r="10" fill="#FFB3C6" opacity="0.85"/>
+    <circle cx="302" cy="202" r="10" fill="#FFB3C6" opacity="0.85"/>
+    <circle cx="231" cy="166" r="17" fill="#1A0A2E"/>
+    <circle cx="285" cy="170" r="12" fill="#1A0A2E"/>
+    <circle cx="237" cy="160" r="6" fill="#FFFFFF"/>
+    <circle cx="289" cy="166" r="4" fill="#FFFFFF"/>
+    <path d="M238 206 Q258 230 280 206" fill="none" stroke="#1A0A2E" stroke-width="7" stroke-linecap="round"/>
+  </g>
+
+  <!-- Three keys: side face first, keycap on top. -->
+  <g>
+    <rect x="116" y="346" width="84" height="46" rx="14" fill="#D4C4A8"/>
+    <rect x="116" y="346" width="84" height="38" rx="14" fill="#F5E6D0"/>
+    <rect x="214" y="346" width="84" height="46" rx="14" fill="#D4C4A8"/>
+    <rect x="214" y="346" width="84" height="38" rx="14" fill="#F5E6D0"/>
+    <rect x="312" y="346" width="84" height="46" rx="14" fill="#D4C4A8"/>
+    <rect x="312" y="346" width="84" height="38" rx="14" fill="#F5E6D0"/>
+  </g>
+</svg>

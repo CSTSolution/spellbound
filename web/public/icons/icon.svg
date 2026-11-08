@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!-- Spellbound icon, "any" version: a rounded orange toy shell with transparent
+       corners, a black LCD window with our friendly ghost, and three cream keys.
+       Flat shapes only; no text, no image, no gradient. Our own art. -->
+
+  <!-- Shell: darker edge below and right, base colour, light edge on top. -->
+  <rect x="0" y="0" width="512" height="512" rx="96" fill="#C4500A"/>
+  <rect x="0" y="0" width="506" height="502" rx="92" fill="#E8650A"/>
+  <rect x="72" y="12" width="352" height="9" rx="4.5" fill="#FF8C3A"/>
+
+  <!-- LCD window with a thin dark bezel. -->
+  <rect x="40" y="40" width="432" height="312" rx="40" fill="#C4500A"/>
+  <rect x="46" y="44" width="420" height="304" rx="36" fill="#0A0A0A"/>
+
+  <!-- Faint scan lines (a few only, so the ghost stays clear). -->
+  <g fill="#6EFF6E" opacity="0.08">
+    <rect x="62" y="84" width="388" height="4"/>
+    <rect x="62" y="132" width="388" height="4"/>
+    <rect x="62" y="180" width="388" height="4"/>
+    <rect x="62" y="228" width="388" height="4"/>
+    <rect x="62" y="276" width="388" height="4"/>
+    <rect x="62" y="324" width="388" height="4"/>
+  </g>
+
+  <!-- Soft green glow behind the ghost. -->
+  <circle cx="256" cy="196" r="142" fill="#6EFF6E" opacity="0.18"/>
+
+  <!-- The ghost (drawn at 1.25 scale, centred in the LCD). -->
+  <g transform="translate(-64 -39.5) scale(1.25)">
+    <!-- Arms: the left one rests, the right one waves. -->
+    <ellipse cx="176" cy="222" rx="20" ry="12" transform="rotate(25 176 222)" fill="#E8F4FF"/>
+    <ellipse cx="336" cy="176" rx="22" ry="12" transform="rotate(-40 336 176)" fill="#E8F4FF"/>
+    <!-- Body with a wavy hem. -->
+    <path fill="#E8F4FF" d="M181 280 L181 180 C181 120 215 86 256 86 C297 86 331 120 331 180 L331 280 Q312.25 308 293.5 280 Q274.75 252 256 280 Q237.25 308 218.5 280 Q199.75 252 181 280 Z"/>
+    <!-- Cheeks. -->
+    <circle cx="212" cy="200" r="10" fill="#FFB3C6" opacity="0.85"/>
+    <circle cx="302" cy="202" r="10" fill="#FFB3C6" opacity="0.85"/>
+    <!-- Eyes: one a little bigger than the other, a bit goofy. -->
+    <circle cx="231" cy="166" r="17" fill="#1A0A2E"/>
+    <circle cx="285" cy="170" r="12" fill="#1A0A2E"/>
+    <circle cx="237" cy="160" r="6" fill="#FFFFFF"/>
+    <circle cx="289" cy="166" r="4" fill="#FFFFFF"/>
+    <!-- Smile. -->
+    <path d="M238 206 Q258 230 280 206" fill="none" stroke="#1A0A2E" stroke-width="7" stroke-linecap="round"/>
+  </g>
+
+  <!-- Three keys: side face first, keycap on top. -->
+  <g>
+    <rect x="80" y="372" width="104" height="72" rx="18" fill="#D4C4A8"/>
+    <rect x="80" y="372" width="104" height="62" rx="18" fill="#F5E6D0"/>
+    <rect x="204" y="372" width="104" height="72" rx="18" fill="#D4C4A8"/>
+    <rect x="204" y="372" width="104" height="62" rx="18" fill="#F5E6D0"/>
+    <rect x="328" y="372" width="104" height="72" rx="18" fill="#D4C4A8"/>
+    <rect x="328" y="372" width="104" height="62" rx="18" fill="#F5E6D0"/>
+  </g>
+</svg>

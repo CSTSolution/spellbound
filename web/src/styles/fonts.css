@@ -1,0 +1,57 @@
+/**
+ * fonts.css — Self-hosted fonts (no third-party font host).
+ *
+ * VT323 and Nunito: Latin woff2 files (SIL OFL 1.1, no reserved name).
+ * OpenDyslexic: the author's own files, UNMODIFIED (SIL OFL 1.1 with the
+ * Reserved Font Name "OpenDyslexic"), so no subset and no unicode-range.
+ * Licences and sources: web/src/assets/fonts/ (OFL-*.txt, SOURCES.md).
+ *
+ * The browser downloads a face only when text uses it, so OpenDyslexic is
+ * fetched only while the dyslexia-friendly switch is on. The service worker
+ * precaches all five files, so the switch also works offline.
+ *
+ * Refs: PWA-3.1 to PWA-3.5.
+ */
+
+@font-face {
+  font-family: 'VT323';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('../assets/fonts/vt323-latin-400-normal.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: 'Nunito';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('../assets/fonts/nunito-latin-600-normal.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: 'Nunito';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('../assets/fonts/nunito-latin-700-normal.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: 'OpenDyslexic';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('../assets/fonts/OpenDyslexic-Regular.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'OpenDyslexic';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('../assets/fonts/OpenDyslexic-Bold.woff2') format('woff2');
+}

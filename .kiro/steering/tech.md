@@ -9,7 +9,7 @@ inclusion: always
 | Layer | Choice | Notes |
 |-------|--------|-------|
 | Frontend | Vite + TypeScript, no heavy framework | PWA, offline once loaded |
-| Hosting | Cloudflare Pages | `spellbound.cstsolution.com` |
+| Hosting | Caddy on our VPS | `spellbound.cstsolution.com`; one origin: Caddy serves `dist/` and proxies `/api` to Node on 127.0.0.1 |
 | Backend | Node + Hono | Our VPS; stateless handlers |
 | TTS | Kokoro TTS (server-side) | Pre-voiced built-in packs; `/api/say` for runtime |
 | AI | Anthropic (server-side only) | Only for `/api/wordlist` image→words |
@@ -25,8 +25,9 @@ spellbound/
 │   │   ├── screens/      # Top-level screens (toy, parent)
 │   │   ├── audio/        # Sound engine, audio sprites
 │   │   ├── store/        # App state (signals or fine-grained stores)
-│   │   └── lib/          # Frontend-only utilities
-│   ├── public/           # Static assets, manifest, SW
+│   │   ├── lib/          # Frontend-only utilities
+│   │   └── sw/           # Service worker (core logic + thin glue)
+│   ├── public/           # Static assets, manifest, icons/, audio/
 │   └── vite.config.ts
 ├── server/       # Hono API
 │   ├── src/
@@ -40,7 +41,8 @@ spellbound/
 │   └── safety/           # Pure safety data: blocklists
 ├── voice-worker/ # Python Kokoro worker (loopback only) + shared voice_core.py
 ├── scripts/
-│   └── voice/            # Build-time generator for the pre-voiced clips
+│   ├── voice/            # Build-time generator for the pre-voiced clips
+│   └── pwa/              # Build step for sw.js (precache plan) and the PNG icon generator
 ├── .kiro/
 └── docs/
 ```
@@ -54,6 +56,9 @@ spellbound/
 - Named exports only; no default exports (improves refactoring).
 - File names: `kebab-case.ts`; component files: `PascalCase.ts`.
 - Do not introduce runtime dependencies outside the agreed stack without a note in the PR description.
+
+### Offline
+- The service worker (`web/src/sw/`) precaches the build output and answers from it. It never answers, reads or stores `/api/*` (any method), never runs in dev (production build only), and never takes over a page in the middle of a session (no `skipWaiting`, no `clients.claim`). The routing rule is one pure function in `shared/logic/pwa-route.ts`. See `.kiro/specs/pwa-offline/`.
 
 ## Testing rules
 

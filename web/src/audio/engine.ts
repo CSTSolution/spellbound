@@ -110,6 +110,9 @@ export class AudioEngine {
   /** Fetches the voice of a custom word; `null` = not wired (browser voice only). */
   #sayFetcher: SayFetcher | null = null;
 
+  /** The offline hint; `null` = never offline (PWA-7.5). */
+  #onlineProbe: (() => boolean) | null = null;
+
   /** Latest-wins token for `speakEntry` (design D17). */
   #speakId = 0;
 
@@ -223,6 +226,7 @@ export class AudioEngine {
         isCurrent,
         clock: this.#clock,
         timeoutMs: SAY_TIMEOUT_MS,
+        isOffline: this.#onlineProbe ?? undefined,
       });
       return outcome === 'say' ? 'audio' : outcome === 'speech' ? 'speech' : 'none';
     } catch (err) {
@@ -234,6 +238,15 @@ export class AudioEngine {
   /** Set the `/api/say` fetcher (the API client). `null` = custom words use the browser voice. */
   setSayFetcher(fetcher: SayFetcher | null): void {
     this.#sayFetcher = fetcher;
+  }
+
+  /**
+   * Set the offline hint (`online.isOffline`). While it returns true, custom
+   * words skip `/api/say` and use the browser voice at once. A clip already
+   * decoded in this session still replays from its buffer (PWA-7.5).
+   */
+  setOnlineProbe(probe: (() => boolean) | null): void {
+    this.#onlineProbe = probe;
   }
 
   /**

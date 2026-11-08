@@ -12,9 +12,11 @@
  *  - after the limit the request is aborted and a late clip never plays (9.5);
  *  - if the round moved on (`isCurrent()` false) at any decision point,
  *    nothing is played, not even the speech fallback (9.6);
- *  - the timer is always cleared.
+ *  - the timer is always cleared;
+ *  - while the offline hint is set, the clip is not requested at all and no
+ *    timer starts (PWA-7.5).
  *
- * Refs: VOICE-9.1, VOICE-9.2, VOICE-9.5, VOICE-9.6; design 9.2.
+ * Refs: VOICE-9.1, VOICE-9.2, VOICE-9.5, VOICE-9.6, PWA-7.5; design 9.2.
  */
 
 import { parseSayWord } from '../../../shared/logic/voice-word.js';
@@ -38,12 +40,20 @@ export type WordVoiceDeps = {
   clock: Clock;
   /** 6000 in the app. */
   timeoutMs: number;
+  /**
+   * The offline hint (`navigator.onLine === false`). While it returns true the
+   * server clip is not requested and no timer starts: the browser voice is
+   * used at once (PWA-7.5). Absent = never offline.
+   */
+  isOffline?: (() => boolean) | undefined;
 };
 
 type Fetched = { kind: 'clip'; bytes: ArrayBuffer } | { kind: 'fail' };
 
 export async function voiceCustomWord(word: string, deps: WordVoiceDeps): Promise<VoiceOutcome> {
-  if (parseSayWord(word).ok) {
+  // Offline: skip the server clip (no request, no timer) and go to the fallback.
+  const offline = deps.isOffline?.() === true;
+  if (!offline && parseSayWord(word).ok) {
     const fetched = await fetchWithLimit(word, deps);
     if (fetched.kind === 'clip') {
       if (!deps.isCurrent()) return 'stale';

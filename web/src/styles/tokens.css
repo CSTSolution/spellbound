@@ -38,8 +38,9 @@
   /* ── Typography ────────────────────────────────────────────────────── */
   --font-lcd:         'VT323', 'Courier New', monospace;
   --font-ui:          'Nunito', 'Fredoka One', sans-serif;
-  /* Dyslexia-friendly stack: falls through to whatever is installed.
-     No external font file loaded — design.md requires no third-party fonts. */
+  /* Dyslexia-friendly stack. OpenDyslexic is self-hosted (fonts.css) and the browser
+     loads it only while the switch is on; the rest of the stack is the fallback.
+     VT323 and Nunito are self-hosted too: no third-party font host is used. */
   --font-dyslexia:    'OpenDyslexic', 'Lexend', 'Comic Sans MS', system-ui, sans-serif;
 
   --text-lcd-min:     clamp(1.5rem, 5vw, 2.5rem);  /* 24 px minimum */

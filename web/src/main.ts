@@ -12,6 +12,7 @@
  * PV-6.2 (one card store shared by the practice engine and the Progress section).
  */
 
+import './styles/fonts.css';
 import './styles/tokens.css';
 import './styles/base.css';
 import './styles/shell.css';
@@ -37,6 +38,8 @@ import { createApiClient } from './lib/api-client.js';
 import { downscaleToJpeg } from './lib/image-downscale.js';
 import { findPack, listPacks } from './lib/packs.js';
 import { textEl } from './lib/dom-text.js';
+import { createOnlineStatus, defaultOnlineStatusDeps } from './lib/online-status.js';
+import { defaultSwRegisterDeps, registerServiceWorker } from './lib/sw-register.js';
 
 // ---------------------------------------------------------------------------
 // Settings store (reducedMotion, quietMode, dyslexiaFont)
@@ -129,6 +132,11 @@ const api = createApiClient({ fetch: (url, init) => fetch(url, init), storage })
 // Custom words are voiced by /api/say; built-in words and letters never use it (VOICE-9.3, 9.4).
 engine.setSayFetcher((word, signal) => api.fetchSay(word, signal));
 
+// The offline hint (navigator.onLine === false). While it is set, custom words
+// skip /api/say and Snap a list says so; the toy screen shows nothing (PWA-7.5, PWA-7.7).
+const online = createOnlineStatus(defaultOnlineStatusDeps());
+engine.setOnlineProbe(() => online.isOffline());
+
 // ---------------------------------------------------------------------------
 // Screens
 // ---------------------------------------------------------------------------
@@ -199,6 +207,7 @@ function showParent(): void {
           downscale: (file) => downscaleToJpeg(file),
           packs: customPacks,
           onExit,
+          online,
           onPlay: (packId) => {
             currentPackId = packId;
             showToy(false);
@@ -209,3 +218,7 @@ function showParent(): void {
 }
 
 showToy(true);
+
+// Last line: the service worker registers in the production build only, after
+// load and idle, and any failure is ignored (PWA-6).
+registerServiceWorker(defaultSwRegisterDeps());

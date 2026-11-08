@@ -26,7 +26,7 @@ Not in v1: accounts, payments, classroom multiplayer.
 The ghost is kind, a little silly, never scary for a 6-year-old. No shaming on wrong answers. Halloween flavour comes from the look and sounds, not from fear.
 
 ## Architecture
-- **Web app:** static PWA, Vite + TypeScript, no heavy framework, offline once loaded. Cloudflare Pages at `spellbound.cstsolution.com`.
+- **Web app:** static PWA, Vite + TypeScript, no heavy framework, offline once loaded. Served by Caddy on our VPS at `spellbound.cstsolution.com` (static `dist/` plus a proxy of `/api` to the Node server, one origin).
 - **API server:** small Node (Hono) service on our VPS. Provider keys live only there, never in the client.
   - `POST /api/wordlist`: image in → JSON word list out. The only AI call (Anthropic).
   - `GET /api/say?word=`: text-to-speech for one word (our Kokoro TTS), cached. Built-in packs are pre-voiced.

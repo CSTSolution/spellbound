@@ -964,3 +964,105 @@ describe('AudioEngine — custom words with a say fetcher', () => {
     expect(f.words).toHaveLength(52);
   });
 });
+
+// ---------------------------------------------------------------------------
+// 10. Offline hint (PWA-7.5)
+// ---------------------------------------------------------------------------
+
+describe('AudioEngine — offline hint for custom words', () => {
+  function speechSpy(): { spoken: string[] } {
+    const spoken: string[] = [];
+    setUtteranceFactory((text: string): UtteranceLike => {
+      spoken.push(text);
+      return { lang: 'en-US', rate: 0.8, onend: null, onerror: null };
+    });
+    setSpeechSynthOverride({
+      speak(u) {
+        u.onend?.();
+      },
+      cancel() {},
+    });
+    return { spoken };
+  }
+
+  function counting(): { fn: SayFetcher; words: string[] } {
+    const words: string[] = [];
+    const fn: SayFetcher = async (word) => {
+      words.push(word);
+      return { kind: 'audio', bytes: mp3Buffer() };
+    };
+    return { fn, words };
+  }
+
+  it('offline: a custom say word makes no request and the browser voice speaks', async () => {
+    const { ctx, rec } = makeFakeCtx();
+    const { spoken } = speechSpy();
+    const engine = new AudioEngine(() => ctx, failingFetch);
+    const f = counting();
+    engine.setSayFetcher(f.fn);
+    engine.setOnlineProbe(() => true);
+
+    expect(await engine.speakEntry({ word: 'pumpkin' })).toBe('speech');
+    expect(f.words).toEqual([]);
+    expect(spoken).toEqual(['pumpkin']);
+    expect(rec.sourcesStarted).toBe(0);
+  });
+
+  it('offline: a clip decoded earlier in this session still replays from its buffer', async () => {
+    const { ctx, rec } = makeFakeCtx();
+    const { spoken } = speechSpy();
+    const engine = new AudioEngine(() => ctx, failingFetch);
+    const f = counting();
+    engine.setSayFetcher(f.fn);
+    let offline = false;
+    engine.setOnlineProbe(() => offline);
+
+    expect(await engine.speakEntry({ word: 'pumpkin' })).toBe('audio');
+    offline = true;
+    expect(await engine.speakEntry({ word: 'pumpkin' })).toBe('audio');
+    expect(f.words).toEqual(['pumpkin']);
+    expect(rec.sourcesStarted).toBe(2);
+    expect(spoken).toEqual([]);
+  });
+
+  it('offline: a built-in word still plays its clip', async () => {
+    const { ctx, rec } = makeFakeCtx();
+    const { spoken } = speechSpy();
+    const engine = new AudioEngine(() => ctx, fakeFetch);
+    const f = counting();
+    engine.setSayFetcher(f.fn);
+    engine.setOnlineProbe(() => true);
+
+    expect(await engine.speakEntry({ word: 'cat', audioUrl: '/audio/words/cat.mp3' })).toBe('audio');
+    expect(rec.sourcesStarted).toBe(1);
+    expect(f.words).toEqual([]);
+    expect(spoken).toEqual([]);
+  });
+
+  it('going back online fetches again', async () => {
+    const { ctx } = makeFakeCtx();
+    speechSpy();
+    const engine = new AudioEngine(() => ctx, failingFetch);
+    const f = counting();
+    engine.setSayFetcher(f.fn);
+    let offline = true;
+    engine.setOnlineProbe(() => offline);
+
+    expect(await engine.speakEntry({ word: 'witch' })).toBe('speech');
+    offline = false;
+    expect(await engine.speakEntry({ word: 'witch' })).toBe('audio');
+    expect(f.words).toEqual(['witch']);
+  });
+
+  it('without a probe, or with a null probe, nothing changes', async () => {
+    const { ctx } = makeFakeCtx();
+    speechSpy();
+    const engine = new AudioEngine(() => ctx, failingFetch);
+    const f = counting();
+    engine.setSayFetcher(f.fn);
+    engine.setOnlineProbe(() => true);
+    engine.setOnlineProbe(null);
+    expect(await engine.speakEntry({ word: 'ghost' })).toBe('audio');
+    expect(f.words).toEqual(['ghost']);
+  });
+});

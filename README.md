@@ -10,7 +10,7 @@ Built for children aged 6–10, especially English learners. Parents can photogr
 
 ```
 spellbound/
-├── web/        # Vite + TypeScript PWA (Cloudflare Pages)
+├── web/        # Vite + TypeScript PWA (static, served by Caddy on our VPS)
 ├── server/     # Node + Hono API (our VPS)
 ├── shared/     # Shared types and pure logic
 ├── voice-worker/ # Python Kokoro worker (loopback only)
@@ -22,6 +22,8 @@ spellbound/
 ## Credits
 
 Voice generated with Kokoro-82M (Apache-2.0), https://hf.co/hexgrad/Kokoro-82M
+
+Fonts, all under the SIL Open Font License 1.1 and served from our own origin (no third-party font host): VT323, Nunito, and OpenDyslexic. The OpenDyslexic files are the author's own and are unmodified. Licence texts and sources are in `web/src/assets/fonts/`.
 
 ## Built with Kiro
 

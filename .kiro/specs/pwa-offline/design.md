@@ -43,9 +43,9 @@ Import rule (tech.md): `web/` and `server/` import `shared/`; neither imports th
 | D5 | The cache name is `spellbound-precache-` + the first 16 hex characters of `sha256(canonical)`, where `canonical` is `SW_FORMAT=1\n` followed by one line `url\tfileSha256\n` per precached file, sorted by `url`. The hash function is passed in. | The name depends only on the contents and the paths. Unhashed `public/` files (audio, icons, manifest) are covered by their content hash. A logic-only change of `sw.js` (same assets) gives the same cache name; the install then sees a complete cache and keeps it (D6). `shared/` stays free of Node APIs. |
 | D6 | Install checks every response and publishes atomically with a completion marker. A cache that already has the marker is kept as is. A cache of the same name without it is resumed (only missing files are fetched). The marker is the last write. | A flaky 2G download must not throw away what already arrived (poor connection is the main use). A cache is "complete" only with the marker, so nothing half-built is ever trusted. |
 | D7 | Install does **not** verify the SHA-256 of the downloaded bytes against the build hashes. | A CDN or host feature that rewrites a file (script injection, minify) would make the install fail forever and the app would never be offline. The structural checks (status, not redirected, not empty, no `text/html` for a non-HTML path) catch the real hazards: captive portals and the host's single-page fallback. See residual risks. |
-| D8 | The shell is stored under the key `/index.html` but fetched from `/`. | Cloudflare Pages redirects `/index.html` to `/`. A redirected response is refused (PWA-5.3), so fetching `/index.html` would fail the install every time. `fetchUrlFor('/index.html') === '/'` is in the pure code and tested. Task 23 checks the redirect with `curl -I`. |
-| D9 | PNG icons are made by `@resvg/resvg-js`, one dev dependency, pinned to an exact version. The human confirms the version in task 1. | Nothing in `node_modules` renders SVG (no sharp, canvas, or headless browser). resvg-js is a Rust renderer with prebuilt binaries, no system libraries, no fonts needed (the art has no text), and the same input gives the same bytes. Rejected: `sharp` (large native libvips download), a headless browser (huge), macOS `sips`/`qlmanage` (not SVG-faithful, not reproducible, Mac-only), a hand-made rasteriser (the SVG would not be the source of truth). It is a dev dependency only; nothing reaches the client bundle. |
-| D10 | Fonts are self-hosted as `woff2` in `web/src/assets/fonts/` (hashed by the build), not in `public/`. | Hashed names are cacheable for a year (`immutable`), the build rewrites the `url()`, and the precache gets them with no extra rule. Fontsource-style Latin subsets are small. |
+| D8 | The shell is stored under the key `/index.html` but fetched from `/`. | Caddy's `file_server` answers a request for `/index.html` with a redirect to `./` (it uses the directory URL as the canonical one for an index file). A redirected response is refused (PWA-5.3), so fetching `/index.html` would fail the install every time. `fetchUrlFor('/index.html') === '/'` is in the pure code and tested. Task 23 checks the redirect with `curl -I`; if it does not redirect, nothing is lost (the shell is still fetched as `/`). |
+| D9 | PNG icons are made by `@resvg/resvg-js`, one dev dependency, pinned to exactly `2.6.2` (MPL-2.0; confirmed by the human, who runs this on an arm64 Mac). | Nothing in `node_modules` renders SVG (no sharp, canvas, or headless browser). resvg-js is a Rust renderer with prebuilt binaries, no system libraries, no fonts needed (the art has no text), and the same input gives the same bytes. Rejected: `sharp` (large native libvips download), a headless browser (huge), macOS `sips`/`qlmanage` (not SVG-faithful, not reproducible, Mac-only), a hand-made rasteriser (the SVG would not be the source of truth). It is a dev dependency only; nothing reaches the client bundle. |
+| D10 | Fonts are self-hosted as `woff2` in `web/src/assets/fonts/` (hashed by the build), not in `public/`. | Hashed names are cacheable for a year (`immutable`), the build rewrites the `url()`, and the precache gets them with no extra rule. Fontsource-style Latin subsets are small. OpenDyslexic is the author's own pair of files, unmodified (its licence reserves the name). |
 | D11 | The worker never calls `skipWaiting` or `clients.claim`, has no `message` listener, and the page has no `controllerchange` or `updatefound` listener. | A new version must not take over in the middle of a round or reload the page. The browser keeps the new worker waiting until no page of the old one is open, which is the next launch. The same code makes the very first visit non-controlled, so offline starts at the second launch (PWA-2.8). |
 | D12 | Activation deletes only caches that start with `spellbound-precache-` and are not the current one. Install start deletes only our caches without a marker that are not this build's. | PWA-5.4 and PWA-5.6. Other apps or tools on the same origin keep their caches. |
 | D13 | The route key is the URL **path** only (query and fragment are ignored). Any same-origin navigation gets the shell. | `/?x=1` must open the app offline. Only one page exists. |
@@ -78,8 +78,8 @@ web/src/lib/online-status.ts         createOnlineStatus(deps)
 web/src/lib/online-status.test.ts
 web/src/pwa/pwa-assets.test.ts       asset test: manifest, index.html tags, icons (IHDR), SVG rules
 web/src/styles/fonts.css             @font-face
-web/src/styles/fonts.test.ts         asset test: no third-party host, every url() exists
-web/src/assets/fonts/                vt323-latin-400-normal.woff2, nunito-latin-600-normal.woff2, nunito-latin-700-normal.woff2, OFL-VT323.txt, OFL-Nunito.txt
+web/src/styles/fonts.test.ts         asset test: no third-party host, every url() exists, five font files + three licences exist and are referenced
+web/src/assets/fonts/                vt323-latin-400-normal.woff2, nunito-latin-600-normal.woff2, nunito-latin-700-normal.woff2, OpenDyslexic-Regular.woff2, OpenDyslexic-Bold.woff2, OFL-VT323.txt, OFL-Nunito.txt, OFL-OpenDyslexic.txt, SOURCES.md (placed by the human)
 web/public/manifest.webmanifest
 web/public/icons/                    icon.svg, icon-192.png, icon-512.png, icon-maskable-512.png, apple-touch-icon.png
 scripts/pwa/build-sw.ts              the build step
@@ -87,7 +87,7 @@ scripts/pwa/make-icons.ts            npm run pwa:icons
 scripts/pwa/icons/                   icon.svg (any), icon-full-bleed.svg (maskable + Apple)
 ```
 
-`tsx` resolves from the root (the voice spec confirmed it), and `tsconfig.json` already includes `scripts/**/*.ts`. The root `package.json` gets: `"build": "vite build web && tsx scripts/pwa/build-sw.ts"`, `"pwa:icons": "tsx scripts/pwa/make-icons.ts"`, and one `devDependencies` line for resvg-js (exact version, task 1).
+`tsx` resolves from the root (the voice spec confirmed it), and `tsconfig.json` already includes `scripts/**/*.ts`. The root `package.json` gets: `"build": "vite build web && tsx scripts/pwa/build-sw.ts"`, `"pwa:icons": "tsx scripts/pwa/make-icons.ts"`, and one `devDependencies` line for resvg-js (`"@resvg/resvg-js": "2.6.2"`, exact).
 
 ## 4. Pure logic (`shared/logic/`)
 
@@ -194,7 +194,7 @@ export type BuildCheckInput = {
 export function checkBuild(input: BuildCheckInput): string[];   // list of problems; empty = ok
 ```
 
-It reports: no `index.html`; each missing clip; each font file or manifest icon not in `plan.urls`; no `manifest.webmanifest` in `plan.urls`; a plan url that `isApiPath`; any `fonts.googleapis.com`, `fonts.gstatic.com` or `@import url(http` in a text file; fewer than 3 font files; `plan.totalBytes > PRECACHE_BUDGET_BYTES`. The messages name the file, never file contents.
+It reports: no `index.html`; each missing clip; each font file or manifest icon not in `plan.urls`; no `manifest.webmanifest` in `plan.urls`; a plan url that `isApiPath`; any `fonts.googleapis.com`, `fonts.gstatic.com` or `@import url(http` in a text file; fewer than 5 font files (the three Latin files plus the two OpenDyslexic files); `plan.totalBytes > PRECACHE_BUDGET_BYTES`. The messages name the file, never file contents.
 
 ## 5. The worker (`web/src/sw/`)
 
@@ -287,7 +287,7 @@ The script prints names and counts only. It reads no `.env` file and makes no ne
 
 ### 6.1 Size
 
-Not measured (the agent could not run commands). Estimate: 126 clips × about 8 KB (48 kbps mono, about 1.3 s with the padding) ≈ 1 MB, at most 3 MB because the asset test caps them; the JS and CSS bundle, the fonts (three Latin woff2 files), the icons and the shell add roughly 0.3 to 0.6 MB. Expect about 1.3 to 1.6 MB; the budget is 4 MiB. The build prints the real number (task 12).
+Measured by the human before the build step existed: `web/public/audio` is 1,020 KB; `dist/assets` is 104 KB (CSS 17 KB, JS 84 KB); the five font files add about 261 KB. With the shell, the manifest and the icons, expect about 1.4 to 1.5 MB. The budget stays 4 MiB (PWA-2.9). The build prints the real number (task 12).
 
 ## 7. Fonts
 
@@ -303,15 +303,32 @@ Not measured (the agent could not run commands). Estimate: 126 clips × about 8 
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 /* Nunito 600 and 700: same shape, files nunito-latin-600-normal.woff2 and nunito-latin-700-normal.woff2 */
+/* OpenDyslexic: the author's own files, unmodified. No unicode-range, so a letter outside Latin is not dropped. */
+@font-face {
+  font-family: 'OpenDyslexic';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('../assets/fonts/OpenDyslexic-Regular.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'OpenDyslexic';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('../assets/fonts/OpenDyslexic-Bold.woff2') format('woff2');
+}
 ```
 
-`base.css` loses its `@import`. `index.html` loses the two `preconnect` links and its comment. `tokens.css` keeps its stacks; only its stale comment is corrected ("No external font file loaded" stays true for the dyslexia stack, and the comment about design.md is reworded).
+The browser downloads an `@font-face` file only when some rendered text uses that family. With the switch off, no element uses `--font-dyslexia`, so no OpenDyslexic file is requested online (about 100 KB saved); the worker precaches both files, so with the switch on, offline, they come from the precache. `--font-dyslexia` keeps its fallbacks. The family name `OpenDyslexic` is the name the licence reserves; using the unmodified files under their own name is what the licence allows.
+
+`base.css` loses its `@import`. `index.html` loses the two `preconnect` links and its comment. `tokens.css` keeps its stacks; only its stale comment is corrected (it now says that VT323, Nunito and OpenDyslexic are self-hosted in `fonts.css`).
 
 What I found (read from the repository, not assumed):
 - `web/src/styles/base.css` line 5 imports `https://fonts.googleapis.com/css2?family=VT323&family=Nunito:wght@600;700`, and `index.html` preconnects to `fonts.googleapis.com` and `fonts.gstatic.com`. So both fonts come from Google. Online, every load sends the visitor's IP address and `Referer` to Google; offline, the fonts would not load at all (the browser HTTP cache is not reliable), and the worker's rule "other origins are never cached" means the precache cannot hold them.
 - This conflicts with product.md kid-safety rule 2 ("no third-party trackers in the client bundle"), with the comment in `tokens.css`, and it is the wrong direction for a children's app. Self-hosting solves the offline need and the privacy problem together.
-- Licences, from my own knowledge (I could not look them up in this run, so task 1 asks the human to confirm from the fonts' repositories): VT323 and Nunito are both published under the SIL Open Font License 1.1, which allows self-hosting, embedding in a web app and subsetting, if the copyright line and licence text travel with the files, the fonts are not sold on their own, and any Reserved Font Name is respected. Fontsource publishes the same files as Google Fonts, already subset by script.
-- `--font-dyslexia` names `OpenDyslexic` but no file for it exists anywhere in the repository. It has never loaded, so offline it behaves the same as online (PWA-3.5).
+- Licences (confirmed by the human, who placed the files and wrote `web/src/assets/fonts/SOURCES.md`): VT323 and Nunito are SIL OFL 1.1 with no reserved name (Latin woff2 files from `@fontsource/vt323@5.3.0` and `@fontsource/nunito@5.3.0`). OpenDyslexic is SIL OFL 1.1 WITH Reserved Font Name "OpenDyslexic", so we use the author's own `OpenDyslexic-Regular.woff2` and `OpenDyslexic-Bold.woff2` unmodified (commit `1824da5c…` of antijingoist/opendyslexic), never a subset. The OFL texts travel with the files.
+- `--font-dyslexia` names `OpenDyslexic` but, before this spec, no file for it existed anywhere in the repository, so the "dyslexia-friendly font" switch did nothing useful on most phones. That is not honest, so this spec bundles the font (PWA-3.5).
 - The key legends use arrows and a lock emoji that come from the system font; nothing to host.
 
 ## 8. Manifest, icons and `index.html`
@@ -452,7 +469,7 @@ All use fast-check unless stated. No network, no real caches, no real clock; the
 
 **P4 — The plan lists the build, minus the excluded files** (`pwa-precache.test.ts`): For any list of files (arbitrary segments, some matching the excluded rules, some duplicated with the same or different hashes, some under `api/` in any letter case): (a) `urls` equals the reference "all paths minus the excluded rules of PWA-2.7, mapped to URL paths, sorted"; (b) no duplicates; (c) no entry for which `isApiPath` is true; (d) every entry starts with `/`; (e) `excluded` plus included equals the distinct input paths; (f) the result does not depend on the order of the input; (g) `totalBytes` is the sum of the included `bytes`; (h) `/index.html` is present when `index.html` is in the input.
 
-**P5 — The real clip list** (`precache-real.test.ts`, reads the disk): Build the file list from `web/public/` (every file) and from the font files named by `fonts.css`, plus a stand-in `index.html`; run `planPrecache` with a stand-in hash. All 126 clip URLs (from `BUILT_IN_PACKS` words and a to z, and equal to the manifest list) are in `urls`; the three font files are in `urls`; `manifest.webmanifest` and the icon files are in `urls`; `audio/NOTICE.txt`, `audio/voice-manifest.json` and any `.md` are in `excluded`; `urls` has no `/api/` path. (Not property-based: it is one real case.)
+**P5 — The real clip list** (`precache-real.test.ts`, reads the disk): Build the file list from `web/public/` (every file) and from the font files named by `fonts.css`, plus a stand-in `index.html`; run `planPrecache` with a stand-in hash. All 126 clip URLs (from `BUILT_IN_PACKS` words and a to z, and equal to the manifest list) are in `urls`; the five font files are in `urls`; `manifest.webmanifest` and the icon files are in `urls`; `audio/NOTICE.txt`, `audio/voice-manifest.json` and any `.md` are in `excluded`; `urls` has no `/api/` path. (Not property-based: it is one real case.)
 
 **P6 — The cache name is a function of the contents** (`pwa-precache.test.ts`, with `node:crypto` SHA-256 as `hash`): (a) the same files in any order give the same name; (b) changing the `sha256` of one included file, or one included path, or adding or removing one included file, gives a different name; (c) changing, adding or removing only excluded files gives the same name; (d) the name matches `^spellbound-precache-[0-9a-f]{16}$`; (e) `hash` returning fewer than 16 hex characters or a non-hex string makes `planPrecache` throw. The reference for (b) compares the two names for many random mutations; a counter-example would need a SHA-256 collision on 16 hex characters.
 
@@ -470,7 +487,7 @@ All use fast-check unless stated. No network, no real caches, no real clock; the
 
 **P13 — The manifest and the page agree** (`pwa-assets.test.ts`, reads the disk): `manifest.webmanifest` has the fields of PWA-1.1 to PWA-1.4; `theme_color` and `background_color` equal `--bg` in `tokens.css` and the `theme-color` meta of `index.html`; `start_url` has no `?` or `#`; the maskable entry has `purpose` exactly `maskable`; every `src` exists in `web/public/`; the PNG files have the right IHDR size (192, 512, 512, 180); `index.html` has every tag of PWA-1.5. Both SVG sources have no `<text`, `<image`, `<script`, `href=`, `http`, no code point in the emoji ranges (U+1F000 to U+1FAFF, U+2600 to U+27BF, U+FE0F). (The brand-name rule, PWA-8.3, is not tested here: a test would have to contain the name. The human checks it in task 15.)
 
-**P14 — No third-party fonts** (`fonts.test.ts`, reads the disk): No `.css` or `.html` file under `web/` (excluding tests) contains `fonts.googleapis.com`, `fonts.gstatic.com`, `@import url(http`, or any `http://` or `https://` in a `url(` or `href` that is a font or style host; every `url()` in `fonts.css` is a file that exists; `fonts.css` declares VT323 400 and Nunito 600 and 700 with `font-display: swap`; both OFL files exist.
+**P14 — No third-party fonts** (`fonts.test.ts`, reads the disk): No `.css` or `.html` file under `web/` (excluding tests) contains `fonts.googleapis.com`, `fonts.gstatic.com`, `@import url(http`, or any `http://` or `https://` in a `url(` or `href` that is a font or style host; every `url()` in `fonts.css` is a file that exists; `fonts.css` declares VT323 400, Nunito 600 and 700, and OpenDyslexic 400 and 700, all with `font-display: swap`, and the OpenDyslexic blocks have no `unicode-range`; each of the five font files and the three OFL files exists, and each of the five is referenced by a `url()` in `fonts.css`; `SOURCES.md` exists; `--font-dyslexia` in `tokens.css` still starts with `'OpenDyslexic'` and keeps `system-ui, sans-serif` as the end of the stack.
 
 **P15 — Registration never breaks the toy** (`sw-register.test.ts`): For any `deps` (any combination of `prod`, `secure`, `serviceWorker` absent, present and throwing synchronously, present and rejecting, `readyState` `loading` or `complete`, `whenIdle` immediate or never): `registerServiceWorker` returns `undefined` and throws nothing, and no unhandled rejection happens. With `prod: false`, `secure: false` or no `serviceWorker`, `register` is called 0 times. When it is called, it is with exactly `('/sw.js', { scope: '/', updateViaCache: 'none' })`, only after the `load` condition and the idle callback. `warn` receives only the fixed text.
 
@@ -478,45 +495,69 @@ All use fast-check unless stated. No network, no real caches, no real clock; the
 
 ## 13. Deployment notes (for the human; nothing here is deployed by the spec)
 
-Static files are served by Cloudflare Pages at `https://spellbound.cstsolution.com` (tech.md). The Hono server on the VPS does not serve them, so no server code changes. If the files are ever served from the VPS instead, the same headers go in the Caddy config.
+There is one origin, `https://spellbound.cstsolution.com`. Caddy on our VPS serves `dist/` as static files and proxies `/api` to the Node (Hono) server on `127.0.0.1`. Cloudflare Pages is not used: the client calls `/api` on its own origin (`api-client.ts`). No server code changes. A `_headers` file is not created (it is a Pages feature); `_headers` and `_redirects` stay in the excluded list, which is harmless.
 
-1. Add `web/public/_headers` (it is host configuration; the plan excludes it) with this content, then check the result with `curl -I`:
+1. Caddy site block (adjust the paths and the port to the real ones):
 
+   ```caddy
+   spellbound.cstsolution.com {
+       encode zstd gzip
+
+       # 1. API first: any method, any path under /api goes to the Node server.
+       #    The server reads the client address from X-Client-IP (guard rule 2),
+       #    so Caddy must set it from its own view of the connection.
+       handle /api/* {
+           reverse_proxy 127.0.0.1:3001 {
+               header_up X-Client-IP {client_ip}
+           }
+       }
+       handle /api {
+           reverse_proxy 127.0.0.1:3001 {
+               header_up X-Client-IP {client_ip}
+           }
+       }
+
+       # 2. Everything else is static files from dist/. No try_files fallback.
+       handle {
+           root * /srv/spellbound/dist
+
+           # Worker, manifest and shell: always revalidate, or an update is seen late.
+           @revalidate path /sw.js /manifest.webmanifest /index.html /
+           header @revalidate Cache-Control "no-cache"
+
+           # Hashed build output: never changes under the same name.
+           @hashed path /assets/*
+           header @hashed Cache-Control "public, max-age=31536000, immutable"
+
+           # Unhashed files: one day. The install uses cache: 'no-cache', so a changed
+           # file is never stored stale by the worker.
+           @unhashed path /icons/* /audio/*
+           header @unhashed Cache-Control "public, max-age=86400"
+
+           @manifest path /manifest.webmanifest
+           header @manifest Content-Type "application/manifest+json"
+
+           file_server
+       }
+   }
    ```
-   /sw.js
-     Cache-Control: no-cache
-   /manifest.webmanifest
-     Cache-Control: no-cache
-     Content-Type: application/manifest+json
-   /index.html
-     Cache-Control: no-cache
-   /
-     Cache-Control: no-cache
-   /assets/*
-     Cache-Control: public, max-age=31536000, immutable
-   /icons/*
-     Cache-Control: public, max-age=86400
-   /audio/*
-     Cache-Control: public, max-age=86400
-   ```
 
-   `sw.js` and the shell must always be revalidated or an update would be seen late. Hashed assets are immutable. The unhashed `icons/` and `audio/` get a day; the install uses `cache: 'no-cache'`, so a changed file is never stored stale.
-2. Scope: `sw.js` is at the root, so its scope is `/`. No `Service-Worker-Allowed` header is needed. Do not move `sw.js` into a folder.
-3. Check `curl -sI https://spellbound.cstsolution.com/index.html`. Pages is known to redirect it to `/`; the design already fetches `/` for the shell (D8). If it does not redirect, nothing is lost.
-4. Check what the host sends for a path that does not exist (`/audio/words/nothing.mp3`). If it returns the shell with status 200, the install check (no `text/html` for a non-HTML path) is what protects the cache; that behaviour is expected on Pages without a `404.html`.
-5. In the Cloudflare dashboard make sure nothing injects scripts into the page: Web Analytics auto-install, Rocket Loader and email obfuscation off. This is also required by the kid-safety rules (no trackers).
-6. HTTPS only (Pages does this). Service workers do not run on plain HTTP.
-7. `/api` must reach the VPS on the same origin as the page, because the client calls the relative path `/api` (`api-client.ts`). How that is done on Pages (a Function, a route or a proxy) is not in the repository. The worker needs no change either way: a same-origin `/api/*` is bypassed, and a cross-origin one is ignored.
-8. Manual checks, on a real phone and a laptop (task 23): Chrome DevTools, Application, Service Workers and Cache Storage (one `spellbound-precache-…` cache, no `/api` entry); tick Offline and reload; Network tab shows `/api/say` and `/api/wordlist` are not "from ServiceWorker"; Lighthouse installability; Android Chrome install; iOS Safari Add to Home Screen; then the update test of task 24.
+   The `X-Client-IP` line is the one the server already expects. `{client_ip}` is Caddy's client address (it honours `trusted_proxies` when set; Caddy is the first hop here, so it is the TCP peer, and a client-sent `X-Client-IP` is overwritten by `header_up`). `handle` blocks are evaluated in order of appearance, and only the first match runs, so `/api` never reaches the static handler, for any method (this is the "`/api` before non-GET" order of PWA-4.2 and 4.3: the worker does not decide it, Caddy does).
+2. `sw.js` and the shell must be revalidated; hashed assets are immutable. If `sw.js` is served with a long `max-age`, an update would not be seen; `updateViaCache: 'none'` already ignores the HTTP cache for the worker script itself, but the header keeps proxies and other browsers honest.
+3. `/index.html` under Caddy: `file_server` answers a request for `/index.html` with a redirect to `./` (a 308 to `/`). The design already fetches `/` for the shell (D8), so the install never sees it. Check with `curl -sI https://spellbound.cstsolution.com/index.html` that the answer is a redirect; if it is not, nothing is lost.
+4. A missing file must be a real 404. The block above has no `try_files` and no `rewrite` to `/index.html`, so `/audio/words/nothing.mp3` and `/assets/nothing.woff2` return 404 with a short body, never the shell. This matters twice: the install refuses an `text/html` answer for a non-HTML path (PWA-5.3), and a browser cache must never keep a stale HTML page under the name of a font or a clip. Do not add a single-page fallback to Caddy. The app has one page and no client-side routes; the worker answers any offline navigation with the shell by itself (PWA-2.4). Check: `curl -s -o /dev/null -w '%{http_code} %{content_type}\n' https://spellbound.cstsolution.com/audio/words/nothing.mp3` must print `404`.
+5. Scope: `sw.js` is at the root, so its scope is `/`. No `Service-Worker-Allowed` header is needed. Do not move `sw.js` into a folder.
+6. HTTPS only (Caddy gets and renews the certificate). Service workers do not run on plain HTTP. If the domain passes through Cloudflare's proxy (orange cloud), make sure nothing injects scripts into the page: Web Analytics auto-install, Rocket Loader and email obfuscation off; also no "Always Online" style rewriting. This is also required by the kid-safety rules (no trackers). Check by viewing the source of the served page (`curl -s https://spellbound.cstsolution.com/ | grep -i '<script'` must show only the one module script of the build) and that Cache Storage and the Network tab show no third-party host. If Cloudflare's proxy is on, also set its cache rule for `/sw.js` and `/index.html` to "bypass" or respect the origin headers.
+7. `/api` reaches the VPS on the same origin as the page, as in item 1. The worker needs no change: a same-origin `/api/*` is bypassed, and a cross-origin one is ignored.
+8. Manual checks, on a real phone and a laptop (task 23): Chrome DevTools, Application, Service Workers and Cache Storage (one `spellbound-precache-…` cache, no `/api` entry); tick Offline and reload; Network tab shows `/api/say` and `/api/wordlist` are not "from ServiceWorker"; Lighthouse installability; Android Chrome install; iOS Safari Add to Home Screen; then the update test of task 24. Before any of that, the local check of task 25 (`vite preview`, stop the server, reload) proves the worker itself.
 
 ## 14. Things for the human
 
-1. Confirm the `@resvg/resvg-js` version with `npm view @resvg/resvg-js version` and install it exactly (task 1, task 14).
-2. Get the three Latin woff2 files and the two licence texts (task 3) and confirm the licences.
-3. Run `npm run pwa:icons`, look at the PNGs and the maskable preview, commit them (task 15).
-4. Run `npm run build` and read the printed size (task 12).
-5. Add `_headers`, check the redirect, the 404 behaviour and the dashboard settings (task 23).
-6. Decide the open points in the reply that came with this spec.
+1. Run `npm install` (it brings `@resvg/resvg-js` 2.6.2, exact) and `npm run pwa:icons`; look at the PNGs and the maskable preview, commit them (task 15).
+2. Run `npm run typecheck`, `npx vitest --run` and `npm run build`; read the printed size (tasks 9, 12, 22).
+3. Run the local offline test with `vite preview` (task 25).
+4. Put the Caddy block of section 13 in place, check the redirect, the 404 behaviour, `X-Client-IP` and the script injection (tasks 23, 24).
+5. (Done) The fonts, their licences and `SOURCES.md` (task 3).
 
 ## 15. Residual risks (accepted)
 
@@ -527,3 +568,11 @@ Static files are served by Cloudflare Pages at `https://spellbound.cstsolution.c
 - `navigator.onLine` can say `true` on a network that goes nowhere (a captive portal or a dead Wi-Fi). The existing 45 s and 6 s limits then apply (D14).
 - The browser's HTTP cache may keep `/api/say` answers (D20), and offline a custom word that was heard before might even play from it if the fetch were allowed. The spec skips the fetch offline, as requested.
 - The icon art is checked by the tests only for forbidden content; whether it looks right in the maskable shapes is a human check.
+
+## 16. Implementation notes (where the code departs from the text above)
+
+1. **Busy abort (10.3).** The screen does not keep an `abortedByOffline` flag. On a change to offline while the stage is `busy` it aborts the upload and shows the capture stage at once, as the Cancel button does; the late `aborted` result is dropped by the existing `ctrl.signal.aborted` check. The behaviour is the one PWA-7.3 asks for (no wait, offline message, not the Cancel message), and it also covers the downscale step, which has no result to wait for.
+2. **SVG namespace (P13).** The icon test removes the one `xmlns="http://www.w3.org/2000/svg"` attribute before it looks for `http`. An SVG file needs that attribute to be rendered by the browser and by resvg.
+3. **Full-bleed icon (8.3).** The maskable and Apple icon has the LCD, the ghost and three smaller keys, all inside the safe circle, but not the shell bevel (the mask cuts it away anyway).
+4. **Snap tests.** The offline cases are in `SnapListScreen.offline.test.ts`, next to `SnapListScreen.test.ts`, not inside it.
+5. **Icon files and tests.** `web/public/icons/icon.svg` is written with the sources; the four PNG files come from `npm run pwa:icons` (task 15). Until then `pwa-assets.test.ts` ("icon files" and "names only files that exist") fails on purpose.

@@ -258,3 +258,17 @@ How Kiro was used while building Spellbound. This feeds the submission write-up,
 - **Hand check in the browser:** solving, six misses and reveal, repeat guesses, Backspace and Enter doing nothing, Hear it and Space costing nothing, quiet mode (no word clip requested), reduced motion (instant reveal), dyslexia font (LCD unchanged), 320 px with a 20-letter, a hyphenated custom word and no sideways scroll, keys at least 44 px, label contrast 12:1 or better in all key states, practice cards unchanged, pack change and return from the grown-ups area mid-round. Sound was checked by which clips were requested, not by ear, and the screen-reader text from the page's announcements, not with a real screen reader.
 - **Accepted:** a mode change applies from the next word (REQ-9.2), so the button lights up before the screen changes.
 - **Found for later:** on small phones the keypad does not fit on screen (at 375 x 667 it runs 156 px past the bottom, in all modes). This gets its own spec.
+
+## 2026-11-08: feature spec `pwa-offline` (it really is a PWA now)
+- **Found first:** the brief promised an offline PWA, but there was no manifest and no service worker. Reading the code for the spec, Kiro also found that the fonts came from Google, which breaks offline use and the product's no-third-party rule, and that the "dyslexia-friendly font" switch never loaded a font file, so on most phones it did little.
+- **Spec first:** `.kiro/specs/pwa-offline/` (requirements `PWA-n.m`, 16 correctness properties, 25 tasks). A hand-written worker, with no library: a pure routing function, a precache list and cache name made at build time from the real files, and a resumable install with a completion marker.
+- **Hard rules, tested:** nothing under `/api/` is ever answered or stored by the worker, in any spelling (`/%61pi/`, `/api%2F`, `//api/`). No run-time caching. No `skipWaiting`, so an update never interrupts a child.
+- **Fonts:** all self-hosted under OFL. OpenDyslexic's licence reserves its name, so we ship the author's own files unmodified, not a subset (`web/src/assets/fonts/SOURCES.md`).
+- **Decisions by Claude, as reviewer:** bundle OpenDyslexic in this spec, because the switch should do what it says; one origin, with Caddy serving the build and proxying `/api`, in place of Cloudflare Pages. Kiro updated the steering and docs.
+- **Build:** a connection error cut off Kiro's first run. A second run picked up from the files on disk. Two type errors, one round.
+- **Result:** type-check clean, **1,497 tests pass**, build OK. Precache: 140 files, 1.26 MB, with a 4 MiB limit that fails the build.
+- **Real test with `vite preview` (task 25):**
+  - Cache: 126 clips, 5 fonts, no `/api` entry, no third-party request on the page.
+  - **Server stopped:** the toy opened; Spell, Say It and Mystery Word all played; clips and fonts came through the worker; OpenDyslexic loaded when switched on. With the browser's offline signal simulated, Snap a list showed the offline message with typing still available, and the photo controls came back when online again.
+  - **Update:** a second build installed and waited while the old version kept running. Progress survived. After closing and reopening the app, the new version took over and only the new cache remained.
+- **Open:** tasks 23 and 24 on the real site and a real phone (install to the home screen, airplane mode), at deployment.

@@ -283,3 +283,81 @@ describe('voiceCustomWord — P5 fallback order', () => {
     );
   });
 });
+
+describe('voiceCustomWord — offline (PWA-7.5, P11)', () => {
+  /** Count the timers the voice asks for. */
+  function countTimers(r: Rig): { count: () => number } {
+    let n = 0;
+    const original = r.clock.setTimeout.bind(r.clock);
+    r.clock.setTimeout = (fn, ms) => {
+      n += 1;
+      return original(fn, ms);
+    };
+    return { count: () => n };
+  }
+
+  it('goes straight to the browser voice: no request, no timer', async () => {
+    const r = rig();
+    const timers = countTimers(r);
+    r.deps.isOffline = () => true;
+    expect(await voiceCustomWord('ghost', r.deps)).toBe('speech');
+    expect(r.log).toMatchObject({ fetched: 0, played: 0, spoken: 1 });
+    expect(timers.count()).toBe(0);
+    expect(r.clock.pending).toBe(0);
+  });
+
+  it('stale when the round moved on', async () => {
+    const r = rig({ current: () => false });
+    r.deps.isOffline = () => true;
+    expect(await voiceCustomWord('ghost', r.deps)).toBe('stale');
+    expect(r.log).toMatchObject({ fetched: 0, spoken: 0 });
+  });
+
+  it('none without a browser voice', async () => {
+    const r = rig({ speech: false });
+    r.deps.isOffline = () => true;
+    expect(await voiceCustomWord('ghost', r.deps)).toBe('none');
+    expect(r.log.fetched).toBe(0);
+  });
+
+  it('online again: the clip is requested as before', async () => {
+    const r = rig();
+    let offline = true;
+    r.deps.isOffline = () => offline;
+    expect(await voiceCustomWord('ghost', r.deps)).toBe('speech');
+    offline = false;
+    const p = voiceCustomWord('ghost', r.deps);
+    r.resolveFetch(BYTES);
+    expect(await p).toBe('say');
+    expect(r.log.fetched).toBe(1);
+  });
+
+  it('isOffline false changes nothing', async () => {
+    const r = rig();
+    r.deps.isOffline = () => false;
+    const p = voiceCustomWord('ghost', r.deps);
+    r.resolveFetch(BYTES);
+    expect(await p).toBe('say');
+  });
+
+  it('P11: for any word, voice and round state, offline never fetches or starts a timer', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.constantFrom('ghost', "it's", 'Cat', 'x-ray'),
+        fc.boolean(),
+        fc.boolean(),
+        async (word, hasSpeech, isCurrent) => {
+          const r = rig({ speech: hasSpeech, current: () => isCurrent });
+          const timers = countTimers(r);
+          r.deps.isOffline = () => true;
+          const outcome = await voiceCustomWord(word, r.deps);
+          expect(r.log.fetched).toBe(0);
+          expect(timers.count()).toBe(0);
+          expect(outcome).toBe(!isCurrent ? 'stale' : hasSpeech ? 'speech' : 'none');
+          expect(r.log.played + r.log.spoken).toBeLessThanOrEqual(1);
+        },
+      ),
+      { numRuns: 60 },
+    );
+  });
+});

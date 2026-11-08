@@ -21,6 +21,7 @@ export const MSG = {
   unavailable: 'Photo reading is taking a break. You can type the words yourself.',
   network: 'No internet. You can type the words yourself.',
   cancelled: 'Stopped. You can try again.',
+  offline: 'You are offline. Reading a photo needs the internet. You can type the words yourself.',
   tooBig: 'That photo is too big. Try a closer photo of the list.',
   cannotOpen: "We can't open that photo. Try a JPEG, PNG or WebP photo.",
   oneFile: 'Please choose one photo.',

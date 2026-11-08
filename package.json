@@ -8,13 +8,15 @@
   "scripts": {
     "dev": "vite web",
     "dev:server": "node --env-file=.env --import tsx server/src/index.ts",
-    "build": "vite build web",
+    "build": "vite build web && tsx scripts/pwa/build-sw.ts",
+    "pwa:icons": "tsx scripts/pwa/make-icons.ts",
     "preview": "vite preview web",
     "test": "vitest --run",
     "voice:generate": "tsx scripts/voice/generate.ts",
     "typecheck": "tsc --noEmit && tsc --noEmit -p server/tsconfig.json"
   },
   "devDependencies": {
+    "@resvg/resvg-js": "2.6.2",
     "fake-indexeddb": "6.2.6",
     "fast-check": "3.23.2",
     "happy-dom": "15.11.7",
