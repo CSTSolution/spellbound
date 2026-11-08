@@ -11,6 +11,7 @@
     "build": "vite build web",
     "preview": "vite preview web",
     "test": "vitest --run",
+    "voice:generate": "tsx scripts/voice/generate.ts",
     "typecheck": "tsc --noEmit && tsc --noEmit -p server/tsconfig.json"
   },
   "devDependencies": {

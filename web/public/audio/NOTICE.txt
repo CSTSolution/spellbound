@@ -1,0 +1,1 @@
+Voice generated with Kokoro-82M (Apache-2.0), https://hf.co/hexgrad/Kokoro-82M

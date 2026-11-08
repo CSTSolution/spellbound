@@ -1,0 +1,14 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Regenerate voice clips when a word pack changes",
+      "trigger": "PostFileSave",
+      "matcher": "shared/packs/built-in\\.ts$",
+      "action": {
+        "type": "command",
+        "command": "npm run voice:generate"
+      }
+    }
+  ]
+}

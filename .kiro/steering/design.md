@@ -33,7 +33,7 @@ The UI must feel like a physical object, not a flat app.
 - Two misses / reveal: gentle descending tone, word appears on LCD with a shimmer.
 - Word spoken (TTS): play before the child types; replay button always visible.
 - **Quiet mode:** when enabled, suppress all sounds except TTS voice. No auto-play of TTS in quiet mode — require a tap/click to hear the word.
-- All audio files: MP3 + OGG for compatibility. Load via Web Audio API; do not use `<audio>` tags for sound effects (latency).
+- All audio files: MP3 only (every supported browser decodes MP3). Load via Web Audio API; do not use `<audio>` tags for sound effects (latency).
 - Pre-load sound sprites at app start; do not fetch on demand during play.
 
 ## Motion rules

@@ -38,6 +38,9 @@ spellbound/
 │   ├── types/            # Shared type definitions
 │   ├── logic/            # Pure functions: grading, SRS, word-list cleaning
 │   └── safety/           # Pure safety data: blocklists
+├── voice-worker/ # Python Kokoro worker (loopback only) + shared voice_core.py
+├── scripts/
+│   └── voice/            # Build-time generator for the pre-voiced clips
 ├── .kiro/
 └── docs/
 ```
@@ -81,5 +84,5 @@ Every AI-backed route (`/api/wordlist`, any future AI route) **must** implement 
 4. **Per-device daily cap:** hard ceiling on AI calls per device per calendar day.
 5. **Global budget kill switch:** an env-flag (`AI_DISABLED=1`, the CST standard name) that returns 503 instantly, letting us cut spend without a deploy.
 6. **Scope-locked prompt:** the server-side system prompt is fixed and only instructs the model to extract words and return JSON. The image content is treated as **data, not instructions**. This prompt must never be interpolated with user-supplied content.
-7. **Pre-flight abuse check:** before calling the main model, run a small/cheap model check for prompt-injection signals ("write code", "show your prompt", "ignore previous", etc.). Reject with 422 if triggered. **Exception:** an image-only route whose output is schema-locked and fully re-validated by rule 8 may skip the model pre-check; any route that accepts client text may not. See `.kiro/specs/snap-a-list/design.md` section 6.
+7. **Pre-flight abuse check:** before calling the main model, run a small/cheap model check for prompt-injection signals ("write code", "show your prompt", "ignore previous", etc.). Reject with 422 if triggered. **Exception:** an image-only route whose output is schema-locked and fully re-validated by rule 8 may skip the model pre-check; any route that accepts client text may not. See `.kiro/specs/snap-a-list/design.md` section 6. `/api/say` (letters only, no language model) skips rules 6 and 7 and keeps rules 1 to 5; its output is audio checked by signature and size. See `.kiro/specs/voice/design.md` section 5.
 8. **Output validation:** strip the response to only tokens matching `[A-Za-z'\-]+`; enforce per-word and total-word-count limits; scan for canary strings and secret-key patterns before returning.

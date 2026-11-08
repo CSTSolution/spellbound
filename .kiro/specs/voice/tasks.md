@@ -10,18 +10,18 @@ Rules for every task: TypeScript strict, no `any`, named exports only, `kebab-ca
 
 ## Phase 0 — Documents, steering and checks
 
-- [ ] **1. Check the environment (human answers, nothing is installed)**
+- [x] **1. Check the environment (human answers, nothing is installed)**
   Read `package.json`, `tsconfig.json` and `server/package.json`. Tell the human: (a) whether `tsx` resolves from the repository root for `npm run voice:generate` (the root has no `tsx`; the server workspace uses `--import tsx`); (b) whether `tsconfig.json` includes `scripts/`; (c) the exact model and voices file names the human has in `KOKORO_MODEL_DIR` (ask; the defaults `kokoro-v1.0.onnx` and `voices-v1.0.bin` are not verified). Do not install anything and do not edit `package.json` in this task.
   → Refs: VOICE-1.1, VOICE-1.2.
 
-- [ ] **2. Steering and spec amendments**
+- [x] **2. Steering and spec amendments**
   Edit, in this order, with the exact wording of the requirements:
   1. `.kiro/steering/design.md`: "All audio files: MP3 + OGG for compatibility" becomes "All audio files: MP3 only (every supported browser decodes MP3)". (VOICE-1.12)
   2. `.kiro/steering/tech.md`: under rule 7, add the `/api/say` exception sentence of VOICE-10.3 right after the photo-only exception; add `voice-worker/` and `scripts/voice/` to the folder layout. (VOICE-7.5, VOICE-10.3)
   3. `.kiro/specs/snap-a-list/requirements.md`: amend SNAP-6.10 (a custom word first asks `/api/say`, and uses the browser voice if that fails or takes over 6 s; no browser voice → as before), SNAP-4.5 (the API client calls `/api/wordlist` only from the Snap a list flow and only with an image; the audio engine uses it to call `/api/say` only for a custom word that is a say word), SNAP-2.2 (add the sentence of VOICE-9.11), and the out-of-scope line about `/api/say`. In `design.md` update D7, the "Audio fallback" note and the open question 6; in `tasks.md` add one line under tasks 29 and 33 that they were amended by `.kiro/specs/voice`. (VOICE-10.4)
   → Refs: VOICE-1.12, VOICE-7.5, VOICE-10.3, VOICE-10.4.
 
-- [ ] **3. README, NOTICE and the audio README**
+- [x] **3. README, NOTICE and the audio README**
   Add the credit line of VOICE-10.1 to `README.md` (a short "Credits" section) and create `web/public/audio/NOTICE.txt` with the exact line `Voice generated with Kokoro-82M (Apache-2.0), https://hf.co/hexgrad/Kokoro-82M`. Rewrite `web/public/audio/words/README.md` for the real generator (`npm run voice:generate`, the two environment variables, `--force`, the manifest, MP3 mono 48 kbps with 120 ms silence, lowercase letters-only names, letters in `../letters/`, the clips are committed and the weights are not). Remove every statement of VOICE-1.12.
   → Refs: VOICE-1.12, VOICE-10.1.
 
@@ -29,46 +29,47 @@ Rules for every task: TypeScript strict, no `any`, named exports only, `kebab-ca
 
 ## Phase 1 — Pure shared logic
 
-- [ ] **4. `mp3.ts` and `voice-word.ts`**
+- [x] **4. `mp3.ts` and `voice-word.ts`**
   Create `shared/logic/mp3.ts` (`MAX_SAY_BYTES`, `isMp3Bytes`, `checkSayAudio`) and `shared/logic/voice-word.ts` (`SAY_WORD_RE`, `parseSayWord`) as in `design.md` 5.3 and 8.1. `voice-word.ts` imports `clean` from `word-clean.ts` and `isBlocked` from `../safety/blocklist.ts`. Pure; no I/O.
   Tests `mp3.test.ts` and `voice-word.test.ts`: unit tests (ID3, frame sync `FF FB`, `FF F3`, `RIFF`, `<html>`, empty, 200 KB and 200 KB + 1; `cat`, `a`, 20 and 21 letters, `Cat`, `ca t`, `cat\n`, `it's`, `shit`, non-strings). Properties P1 (validator part) and P7 (`checkSayAudio`).
   → Refs: VOICE-4.4, VOICE-7.3, VOICE-9.9. Properties: P1, P7.
 
-- [ ] **5. `voice-plan.ts`**
+- [x] **5. `voice-plan.ts`**
   Create `shared/logic/voice-plan.ts` with the constants and types of `design.md` 3.2 and `planVoiceClips` (3.3). Pure; sorted outputs; duplicates ignored.
   Tests `voice-plan.test.ts`: unit tests (first run: all made, none removed; nothing changed: both empty; one missing; one empty file; one orphan; a wanted file not in the manifest; `force`; each of `voice`, `speed`, `model` changed; a word removed from the packs). Property P6 with a reference written from VOICE-1.8, not copied from the code.
   → Refs: VOICE-1.8, VOICE-1.9. Properties: P6.
 
-- [ ] **6. Checkpoint: shared logic**
+- [x] **6. Checkpoint: shared logic**
   Human runs `npm run typecheck` and `npx vitest --run`, sends any failures. Do not start phase 2 until this is green.
 
 ---
 
 ## Phase 2 — The Python side
 
-- [ ] **7. `voice_core.py` and its tests**
+- [x] **7. `voice_core.py` and its tests**
   Create `voice-worker/voice_core.py` (`text_for`, `pad`, `encode_mp3`, `make_clip`, `WORD_RE`, constants) as in `design.md` 3.5. `synth` and `run` (the subprocess runner) are injected. Use `re.fullmatch`, never `$`. Create `voice-worker/test_voice.py` with `unittest`: table tests for `text_for` (all 26 letters give `A.` … `Z.`), `pad` (length and zeros at both ends for several sample rates), `make_clip` with a fake synthesiser and a fake encoder (the encoder gets the padded samples), `encode_mp3` builds the expected ffmpeg command line with a fake runner (no ffmpeg run), the seeded random loop of P11.
   → Refs: VOICE-1.4, VOICE-1.5, VOICE-3.8, VOICE-3.9. Properties: P11.
 
-- [ ] **8. `generate.py`, `generate.ts` and `npm run voice:generate`**
+- [x] **8. `generate.py`, `generate.ts` and `npm run voice:generate`**
   Create `scripts/voice/generate.py` (reads the job JSON, loads the model once, makes each clip with `voice_core.make_clip`, writes `.tmp` then `os.replace`, prints `failed: <kind> <name>` and exits 1 on a failure) and `scripts/voice/generate.ts` (steps 1 to 9 of `design.md` 3.4, with the exact error messages for a missing `VOICE_PYTHON` or `KOKORO_MODEL_DIR`). Add `"voice:generate": "tsx scripts/voice/generate.ts"` to the root `package.json` scripts (use the answer of task 1; if `tsx` does not resolve from the root, stop and ask the human instead of adding a dependency). Keep file listing, hashing and spawning behind small functions so `generate.ts` can be type-checked; add scripts to the root `tsconfig.json` `include` if task 1 said they are missing.
   Tests: none new for `generate.py` (it only calls `make_clip`, tested in task 7) and none for `generate.ts` beyond `planVoiceClips` (P6, task 5); say so in the **Done** line. The checkpoint in task 9 is the real test.
+  **Done.** No new tests for `generate.py` (it only calls `make_clip`, tested in task 7) or `generate.ts` (only `planVoiceClips` is logic, tested by P6 in task 5). `tsx` resolves from the root (v4.23.15, confirmed by the human); `scripts/**/*.ts` added to the root `tsconfig.json` `include`.
   → Refs: VOICE-1.1 to VOICE-1.3, VOICE-1.6, VOICE-1.7, VOICE-1.10.
 
-- [ ] **9. Checkpoint: generate the clips (human, on the Mac with the model)**
+- [x] **9. Checkpoint: generate the clips (human, on the Mac with the model)**
   Human: set `VOICE_PYTHON` and `KOKORO_MODEL_DIR`, run `python -m unittest voice-worker/test_voice.py` (or `discover`), then `npm run voice:generate`. Expect `make 146` or similar (all letters and all canonical words), clips in `web/public/audio/words/` and `letters/`, and `voice-manifest.json`. Run it again: it must print `up to date` and change nothing. Run `npm run voice:generate -- --force` once to see it remake all. Listen to five words and all 26 letters: clear, kind voice; letters sound like letter names (`W` is "double-u"); similar loudness; no clicks at the ends. Send any problem back; loudness (design 3.5) may be tuned, then `--force`. Then commit the clips and the manifest (not the weights). Check the size: each clip ≤ 100 KB, all clips under 3 MB.
   → Refs: VOICE-1.4 to VOICE-1.9.
 
-- [ ] **10. Asset integrity test**
+- [x] **10. Asset integrity test**
   Create `web/src/audio/voice-assets.test.ts`: read `web/public/audio/` (this is the one test that reads the disk; the header comment says so and cites VOICE-2.6). It checks VOICE-2.1 to VOICE-2.5 using `BUILT_IN_PACKS`, `isMp3Bytes`, the manifest and the constants. Use `import.meta.url` to find the folder; no network.
   → Refs: VOICE-1.11, VOICE-2.1 to VOICE-2.6.
 
-- [ ] **11. `worker.py` and its tests**
+- [x] **11. `worker.py` and its tests**
   Create `voice-worker/worker.py` as in `design.md` section 4: loopback bind check, model loaded once, `handle(...)` function, non-blocking lock, `/synth`, `/health`, fixed error bodies, no word in any log line. Create `voice-worker/requirements.txt` with exact pins. Add to `test_voice.py`: `handle` happy path with the fake synthesiser and encoder (200, `audio/mpeg`); `400` for no word, two words, an extra parameter, `Cat`, `cat\n`, 21 letters, empty, a wrong `Host`; `503` when the lock is held (and `/health` still `200`); a synthesiser that raises gives `500` with the fixed body and no exception text; refuses a non-loopback host at startup (test the function that checks it).
   Ask the human for the `pip freeze` of the virtualenv before writing `requirements.txt`; if it was not provided, pin `kokoro-onnx==0.6.1` and mark the other lines `# TODO pin` and tell the human.
   → Refs: VOICE-3.1 to VOICE-3.9, VOICE-10.2.
 
-- [ ] **12. Checkpoint: Python and shared**
+- [x] **12. Checkpoint: Python and shared**
   Human runs the Python unit tests with `VOICE_PYTHON`, plus `npm run typecheck` and `npx vitest --run`, and sends any failures. Optional manual check: start the worker (`VOICE_PYTHON voice-worker/worker.py`), `curl 'http://127.0.0.1:8790/health'` and `curl -o /tmp/test.mp3 'http://127.0.0.1:8790/synth?word=ghost'`, play the file, then stop the worker.
 
 ---

@@ -13,9 +13,15 @@ spellbound/
 ├── web/        # Vite + TypeScript PWA (Cloudflare Pages)
 ├── server/     # Node + Hono API (our VPS)
 ├── shared/     # Shared types and pure logic
+├── voice-worker/ # Python Kokoro worker (loopback only)
+├── scripts/voice/ # Build-time generator for pre-voiced clips
 ├── docs/       # Brief and design notes
 └── .kiro/      # Kiro specs, steering, and hooks
 ```
+
+## Credits
+
+Voice generated with Kokoro-82M (Apache-2.0), https://hf.co/hexgrad/Kokoro-82M
 
 ## Built with Kiro
 

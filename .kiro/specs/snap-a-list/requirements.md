@@ -7,7 +7,7 @@ This spec covers:
 - the server endpoints `POST /api/device` and `POST /api/wordlist`,
 - the AI endpoint guard layers 1, 2, 3 and 4 for `/api/wordlist`.
 
-It does not cover: sharing a list by link, the parent progress view, runtime TTS (`/api/say`), accounts, or analytics. See SNAP-16.
+It does not cover: sharing a list by link, the parent progress view, runtime TTS (`/api/say`, see `.kiro/specs/voice`), accounts, or analytics. See SNAP-16.
 
 Conventions: EARS keywords (WHEN, WHILE, IF, WHERE, THE system SHALL) in capitals. "Server" means `server/`. "Client" means `web/`. "Model" means the vision model behind `/api/wordlist`. IDs are `SNAP-n.m`.
 
@@ -37,7 +37,7 @@ Related steering: `.kiro/steering/tech.md` (AI endpoint guard, hard requirements
 
 **SNAP-2.1** WHEN the gate is passed, THE client SHALL show two controls: "Take a photo" (file input with `accept="image/*"` and `capture="environment"`) and "Choose a photo" (file input with `accept="image/*"` and no `capture`).
 
-**SNAP-2.2** BEFORE the first upload in a session, THE client SHALL show a short notice in simple English: only photograph the word list; do not include names or faces; the photo is sent to our server and to an AI service to read the words; it is not saved.
+**SNAP-2.2** BEFORE the first upload in a session, THE client SHALL show a short notice in simple English: only photograph the word list; do not include names or faces; the photo is sent to our server and to an AI service to read the words; it is not saved. The notice SHALL end with: "The words are also sent to our server to make the voice. Please do not put names in lists." (Amended by `.kiro/specs/voice`, VOICE-9.11.)
 
 **SNAP-2.3** WHEN the parent selects one file, THE client SHALL decode it with the EXIF orientation applied, scale it down so its longest side is at most 1600 px, and encode it as JPEG with quality 0.8. THE client SHALL NOT upscale an image smaller than 1600 px.
 
@@ -80,7 +80,7 @@ Related steering: `.kiro/steering/tech.md` (AI endpoint guard, hard requirements
 
 **SNAP-4.4** WHEN any error is shown, THE client SHALL keep "Type the words myself" available.
 
-**SNAP-4.5** THE client SHALL call `/api/wordlist` only from the Snap a list flow, and only with an image (kid-safety rule 4).
+**SNAP-4.5** THE client SHALL call `/api/wordlist` only from the Snap a list flow, and only with an image (kid-safety rule 4). The API client is also used by the audio engine to call `/api/say`, only for a custom word that is a say word (amended by `.kiro/specs/voice`, VOICE-10.4).
 
 ## SNAP-5 Review
 
@@ -120,7 +120,7 @@ Related steering: `.kiro/steering/tech.md` (AI endpoint guard, hard requirements
 
 **SNAP-6.9** THE parent area SHALL let the parent delete a custom pack, after a confirmation. Deleting SHALL NOT affect built-in packs.
 
-**SNAP-6.10** WHEN a custom word has no `audioUrl`, THE audio engine SHALL speak it using a fallback voice (the browser speech voice) and SHALL NOT fail. WHERE no voice exists, the word SHALL be shown for reading and the replay control SHALL stay visible. (Server TTS for custom words is `/api/say`, a separate spec.)
+**SNAP-6.10** WHEN a custom word has no `audioUrl`, THE audio engine SHALL first ask `/api/say` for the voice (when the word is a say word) and SHALL use the fallback voice (the browser speech voice) if that fails or takes longer than 6 s, and SHALL NOT fail. WHERE no voice exists, the word SHALL be shown for reading and the replay control SHALL stay visible. (`/api/say` is defined in `.kiro/specs/voice`.)
 
 ## SNAP-7 Safe rendering
 
@@ -241,7 +241,7 @@ Checks run cheapest first. No check below SHALL call the model, and a request th
 ## SNAP-16 Non-goals
 
 - Sharing a list by link or QR (separate spec).
-- Server TTS for custom words (`/api/say`); SNAP-6.10 defines the fallback only.
+- Server TTS for custom words (`/api/say`) is another spec: `.kiro/specs/voice`.
 - Accounts, sync between devices, or backing up packs.
 - A model pre-check on the photo (SNAP-11).
 - Cleaning up spaced-repetition cards of a deleted pack (note for the SRS spec).

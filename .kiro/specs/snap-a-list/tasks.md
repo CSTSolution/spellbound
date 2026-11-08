@@ -172,6 +172,7 @@ Rules for every task: TypeScript strict, no `any`, named exports only, `kebab-ca
   → Refs: SNAP-3.2, SNAP-6.5, SNAP-6.6.
 
 - [x] **29. `custom-packs.ts`**
+  Amended by `.kiro/specs/voice`: custom words are voiced through `/api/say` first (SNAP-6.10); see also tasks 30 and 33.
   `parseStoredPacks`, `savePack`, `deletePack`, `buildCustomPack(title, words, random)`; 20-pack and 40-word limits.
   Tests `custom-packs.test.ts`: P-STO-2, unit tests for id format, title length, the limit, a corrupted store, a write failure that keeps the pack in memory.
   → Refs: SNAP-6.1, SNAP-6.2, SNAP-6.5 to SNAP-6.9.
@@ -179,6 +180,7 @@ Rules for every task: TypeScript strict, no `any`, named exports only, `kebab-ca
 - [x] **30. Pack registry and audio fallback**
   Extend `web/src/lib/packs.ts` so the pack list returns built-in packs first and custom packs after, each with `kind`; the pack picker shows a text label "My list" style marker (not colour alone). Make the audio engine speak a word with no `audioUrl` through `speechSynthesis` and never throw when it is missing. Read `web/src/audio/engine.ts` and `ToyScreen.ts` first and keep the existing behaviour for built-in packs.
   Tests: extend the existing `packs` and engine tests; a custom pack plays a round through the existing round reducer; no `speechSynthesis` → no throw.
+  Amended by `.kiro/specs/voice`: a custom say word asks `/api/say` first and falls back to the browser voice (SNAP-6.10).
   → Refs: SNAP-6.3, SNAP-6.4, SNAP-6.10.
   **Done.** No pack picker or `packs` test existed, so `components/PackPicker.ts` and `lib/packs.test.ts` are new (design 4.4). `AudioEngine.speakEntry` replaces the guessed-URL fetch for custom words; `hasSpeechVoice()` drives the LCD word hint. Custom words with `'`/`-` get a letters-only alternative because the keypad types A–Z only (SNAP-6.4 amended).
 
@@ -197,6 +199,7 @@ Rules for every task: TypeScript strict, no `any`, named exports only, `kebab-ca
   `getToken()` (storage first, then `POST /api/device`), `uploadList(blob, signal)` with one retry on 401, and the typed result in `design.md` 4.3. Server text is never copied into the result. Words from the server are passed through `clean()` again.
   Tests `api-client.test.ts` with a mocked `fetch`: happy path sends `multipart` with one `image` part and a Bearer header and no other field; 401 then success retries once; 401 twice stops; 429 reads `Retry-After`; network failure; a hostile response body (`{error:"<img onerror>"}` or `{words:["<script>"]}`) yields only fixed statuses or clean words; token kept in memory when storage throws.
   → Refs: SNAP-3.1 to SNAP-3.4, SNAP-4.1, SNAP-4.3, SNAP-4.5, SNAP-7.2.
+  Amended by `.kiro/specs/voice`: the client also serves `fetchSay` for `/api/say` (SNAP-4.5); `/api/wordlist` is still only called with an image.
 
 - [x] **34. `WordReview.ts` and `dom-text.ts`**
   Editable rows, delete buttons (44 px, `aria-label`), add field (`Enter` adds), title field, Save disabled when empty, duplicate and limit messages, instruction to delete non-spelling words. All text goes through `setText()`.
