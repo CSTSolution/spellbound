@@ -31,7 +31,7 @@ Fonts, all under the SIL Open Font License 1.1 and served from our own origin (n
 
 ## Built with Kiro
 
-This project was designed and implemented using [Kiro](https://kiro.dev), an AI-powered IDE. The `.kiro/` directory contains the steering rules, specs, and hooks that guided development — see `.kiro/` for the full picture.
+This project was designed and implemented with the [Kiro](https://kiro.dev) CLI. `docs/KIRO-WRITEUP.md` explains how. The `.kiro/` directory contains the steering rules, specs, and hooks that guided development — see `.kiro/` for the full picture.
 
 ## License
 

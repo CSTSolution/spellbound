@@ -4,7 +4,7 @@ How Kiro was used while building Spellbound. This feeds the submission write-up,
 
 ## 2026-11-06: setup
 - **Tool:** Kiro CLI 3.1.0 (V3 engine), signed in with Google (Kiro Free). Run headless: `kiro-cli chat --v3 --no-interactive --trust-workspace --trust-tools=fs_read,fs_write "<prompt>"`, model `auto`.
-- **Input:** a human-written product brief (`docs/BRIEF.md`).
+- **Input:** a product brief (`docs/BRIEF.md`) that Claude Code wrote from the concept Son picked.
 - **Kiro produced, in one run:**
   - steering: `product.md` and `tech.md` (always included), `design.md` (fileMatch `web/**`)
   - `LICENSE` (MIT) and `README.md`
@@ -109,7 +109,7 @@ How Kiro was used while building Spellbound. This feeds the submission write-up,
   - Test isolation: one fake `emptyStorage` was shared by every settings test. Kiro fixed it with a `beforeEach`.
   - Type error: two `noUncheckedIndexedAccess` errors that the tests-only hook missed. Kiro fixed them with `.at()` plus a guard.
   - **Bugfix spec `say-it-silent`:** Say It mode was silent in the browser, because `playLetter` resolved quietly on a missing MP3 and never used the speech fallback. The smoke test used a fake engine, so it missed this. Fix: playWord and playLetter now return whether they played, and the fallback speaks every letter or word that didn't. Regression tests cover a 404 fetch and fake speech.
-- **Hook:** now runs `npm run typecheck && npm test`. Kiro refused to edit its own hook file, since writes to `.kiro/hooks/` are blocked for the agent (hooks run shell commands), so a human made the change. That's a sensible boundary worth noting in the write-up.
+- **Hook:** now runs `npm run typecheck && npm test`. Kiro refused to edit its own hook file, since writes to `.kiro/hooks/` are blocked for the agent (hooks run shell commands), so Claude Code made the change. That's a sensible boundary worth noting in the write-up.
 - **Result:** all 30 toy-core tasks done; type-check clean; **234 tests pass**; build OK. Browser check: Spell, Say It ("him" spelled H-I-M), miss, reveal and correct all work, and a fresh load has no console errors.
 
 ## 2026-11-08: snap-a-list (the photo → word list feature)
@@ -229,7 +229,7 @@ How Kiro was used while building Spellbound. This feeds the submission write-up,
 - **Pre-voiced clips:**
   - `npm run voice:generate` runs Kokoro-82M (`af_heart`, speed 0.9) locally, with no API key and no network: 100 word clips and 26 letter clips, 1 MB in total, committed.
   - A manifest makes re-runs idempotent, and a pure plan function decides what to make and delete. A test fails if any word or letter has no clip.
-  - A new hook, added by hand because agents cannot edit `.kiro/hooks`, regenerates clips when `shared/packs/built-in.ts` is saved.
+  - A new hook, added by Claude Code because the builder agent cannot edit `.kiro/hooks`, regenerates clips when `shared/packs/built-in.ts` is saved.
 - **`GET /api/say?word=` for custom words, under the CST guard rules:**
   - Gate: device token, kill switches, exactly one letters-only word, blocklist, separate rate limits, and a daily cap on syntheses.
   - Disk cache built only from validated words, one worker call at a time, in-flight sharing, and a short queue.
@@ -311,3 +311,9 @@ How Kiro was used while building Spellbound. This feeds the submission write-up,
 - **Choice:** the smallest patched versions, each at least two weeks old, in place of the newest majors: vite 6.4.5 (same bundler, not vite 8's new one), vitest 4.1.12, happy-dom 21.0.4. Development moved to Node 22.23.4, the version production runs, because vitest 4 does not support Node 23. `.nvmrc`, `engines`, a check in `deploy.sh` and a test keep the two from drifting apart.
 - **Trap:** npm 10 crashes on this lock file when dependencies change (`edgesOut`), so the lock was updated with npm 11.
 - **Result:** `npm audit` finds 0. All 1,606 tests passed with no test logic rewritten, and a Node pin test makes 1,607. The only fix was two mock types in one test file, by Kiro. The server's 14 packages in the lock file are unchanged. The production files came out byte-identical: the content-derived cache name stayed `46358967f0f718e3`.
+
+## 2026-11-08: write-up and video script drafted
+- **Files:** `docs/KIRO-WRITEUP.md` and `docs/DEMO-VIDEO.md`.
+- **Did the hooks really fire headless?** We checked before claiming it. Kiro's session records show the type-check and test hook fired 605 times across 33 sessions, each with status `completed`. The records do not show whether the checks passed, and Kiro's end-of-run reports still listed its work as unchecked, so the hook did not replace the explicit runs. The voice hook has not fired, because no pack has changed since it was added.
+- **Who did what:** the log said a human wrote the brief and changed the hooks. Claude Code did both, so those lines are corrected above. In the specs, "human" means whoever operated Kiro.
+- **Narration measured, not guessed:** read locally by Kokoro, it runs 2:28, and 2:43 with pauses for the toy's sounds.
