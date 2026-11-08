@@ -111,3 +111,47 @@ How Kiro was used while building Spellbound. This feeds the submission write-up,
   - **Bugfix spec `say-it-silent`:** Say It mode was silent in the browser, because `playLetter` resolved quietly on a missing MP3 and never used the speech fallback. The smoke test used a fake engine, so it missed this. Fix: playWord and playLetter now return whether they played, and the fallback speaks every letter or word that didn't. Regression tests cover a 404 fetch and fake speech.
 - **Hook:** now runs `npm run typecheck && npm test`. Kiro refused to edit its own hook file, since writes to `.kiro/hooks/` are blocked for the agent (hooks run shell commands), so a human made the change. That's a sensible boundary worth noting in the write-up.
 - **Result:** all 30 toy-core tasks done; type-check clean; **234 tests pass**; build OK. Browser check: Spell, Say It ("him" spelled H-I-M), miss, reveal and correct all work, and a fresh load has no console errors.
+
+## 2026-11-08: snap-a-list (the photo → word list feature)
+- **Spec, written by Kiro and reviewed before any code.** CST's `ai-endpoint-guard` files are vendored under `server/vendor/` with a disclosure note (they are pre-existing code). The review fed back:
+  - Son's decisions: Claude Haiku 5.5 reads the photo, and the layer-3 pre-check is skipped for photo-only input, with a written reason and a trigger for when it must come back.
+  - Current API facts: since 2026-10-21, `temperature`, `top_p` and `top_k` return a 400 error. The output schema stays minimal, because pattern, length and array constraints aren't supported; our server enforces them instead. Haiku runs with thinking disabled at low effort.
+- **Kiro's own design calls:**
+  - SDK retries are off (a retry would bill one upload twice).
+  - The canary is also checked inside each parsed word, since a JSON escape can hide it from the raw-text check.
+  - Blocked calls don't count against a device's daily limit, but their cost still goes into the dollar budget.
+  - The server listens on 127.0.0.1 behind Caddy.
+- **Phases 0–4, server side:**
+  - shared word-list logic and a kid-safety blocklist (17 exact-match words; reviewed by Claude for Son)
+  - server scaffold, with settled dependency pins (`@anthropic-ai/sdk` 1.3.0 instead of the 0.39 Kiro first picked)
+  - layer 1 gate: the client IP comes from `X-Client-IP` only; HMAC device tokens with expiry; bounded rate limits and strikes; checks on the real image bytes; size caps; a daily budget saved to a file
+  - fixed request scope, and layer 4 output validation
+  - the routes, plus an **offline red-team** (fake model, no cost): canary, keys, code, `</script>`, prompt dump, 500 words, slurs and simulated photo-borne attacks all blocked
+- **Local smoke run with no real key** (Claude ran the commands; Kiro fixed the code):
+
+  | Request | Result |
+  |---|---|
+  | no token, or a bad token | 401 |
+  | text pretending to be a JPEG | 415 |
+  | 3 MB image | 413 |
+  | real JPEG with a fake key | 502 with a generic message, provider details in the log only |
+
+  The key never appeared in the logs. **Finding:** a provider 4xx was still charged to the budget. Kiro refunded those (the spec was updated first).
+- **Phase 5, client:**
+  - safe storage, custom packs and the pack picker
+  - a hold-to-unlock parent gate with an accessible alternative
+  - photo downscaling and the API client, with kid-safe error messages
+  - the word review screen (text set with `textContent` only), the Snap a list screen and the Grown-ups area
+- **Review fixes:**
+  - a `TS2367` narrowing error
+  - Kiro's own findings: a store-listener leak (components now have destroy paths, and a test checks that 5 mount/unmount cycles don't change the listener count), the focus ring's contrast (now 3:1), and Replay trying the MP3 before speech
+- **Browser walk-through:**
+  - Grown-ups area, the hold gate, then Snap a list with its privacy note
+  - a fake-key photo gives "The ghost could not read that photo"
+  - typed words, then review; a hostile `<img onerror>` word was reduced to letters and no element was created
+  - Save, then Play it now: the custom pack is selected and "pumpkin" is spoken
+- **Result:** type-checks clean, **635 tests pass**, build OK.
+- **Open:**
+  - task 39: an end-to-end run with the real API (with Son's OK, using the app's own key)
+  - task 40: deployment notes
+  - UX idea: reject typed words that contain symbols instead of stripping them to letters

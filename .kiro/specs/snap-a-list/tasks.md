@@ -157,57 +157,65 @@ Rules for every task: TypeScript strict, no `any`, named exports only, `kebab-ca
 - [ ] **27. Checkpoint: server**
   Human runs `npm run typecheck` and `npx vitest --run` and sends failures. Human also starts `npm run dev:server` with a `.env` and checks `curl -X POST localhost:3001/api/device` returns a token, and that `AI_DISABLED=1` makes `/api/wordlist` return 503. The agent fixes failures before Phase 5.
 
+- [x] **27a. Refund the budget for unbilled provider errors** (found in the local smoke run: a 401 logged `costUsd` 0.001112)
+  Add `timeout` to `ProviderErrorKind` (mapped from `APIConnectionTimeoutError` before `APIConnectionError` in `anthropic-client.ts`), a pure `providerNeverBilled(e)` in `ai/provider.ts`, and `BudgetTracker.release(ticket)`. The route releases the reservation for provider 4xx and pre-send connection errors and keeps charging the reservation for 5xx, timeouts and unknown errors (design 3.7, "Refund rule").
+  Tests: `budget.test.ts` (`release`), `provider.test.ts` (P-BUD-5 as a property), `wordlist.test.ts` (400, 401, 403, 429, connection → spend 0 and `costUsd` 0; 500, 529, timeout, unknown, plain `Error` → worst case; device count stays 1 for all).
+  → Refs: SNAP-9.9, SNAP-12.7.
+
 ---
 
 ## Phase 5 — Client
 
-- [ ] **28. `safe-storage.ts`**
+- [x] **28. `safe-storage.ts`**
   Implement `createSafeStorage(backend)` with memory fallback and a `write()` that returns a boolean.
   Tests `safe-storage.test.ts`: P-STO-1; unit tests for a quota error, a null backend and a throwing getter.
   → Refs: SNAP-3.2, SNAP-6.5, SNAP-6.6.
 
-- [ ] **29. `custom-packs.ts`**
+- [x] **29. `custom-packs.ts`**
   `parseStoredPacks`, `savePack`, `deletePack`, `buildCustomPack(title, words, random)`; 20-pack and 40-word limits.
   Tests `custom-packs.test.ts`: P-STO-2, unit tests for id format, title length, the limit, a corrupted store, a write failure that keeps the pack in memory.
   → Refs: SNAP-6.1, SNAP-6.2, SNAP-6.5 to SNAP-6.9.
 
-- [ ] **30. Pack registry and audio fallback**
+- [x] **30. Pack registry and audio fallback**
   Extend `web/src/lib/packs.ts` so the pack list returns built-in packs first and custom packs after, each with `kind`; the pack picker shows a text label "My list" style marker (not colour alone). Make the audio engine speak a word with no `audioUrl` through `speechSynthesis` and never throw when it is missing. Read `web/src/audio/engine.ts` and `ToyScreen.ts` first and keep the existing behaviour for built-in packs.
   Tests: extend the existing `packs` and engine tests; a custom pack plays a round through the existing round reducer; no `speechSynthesis` → no throw.
   → Refs: SNAP-6.3, SNAP-6.4, SNAP-6.10.
+  **Done.** No pack picker or `packs` test existed, so `components/PackPicker.ts` and `lib/packs.test.ts` are new (design 4.4). `AudioEngine.speakEntry` replaces the guessed-URL fetch for custom words; `hasSpeechVoice()` drives the LCD word hint. Custom words with `'`/`-` get a letters-only alternative because the keypad types A–Z only (SNAP-6.4 amended).
 
-- [ ] **31. Parent gate: `parent-gate.ts` and `ParentGate.ts`**
+- [x] **31. Parent gate: `parent-gate.ts` and `ParentGate.ts`**
   Pure `holdState`, `makeSum`, `checkSum`; the component with pointer and keyboard hold, progress text and bar (`role="progressbar"`), sum fallback, 48 px targets, focus ring, reduced-motion step bar.
   Tests: `parent-gate.test.ts` P-GATE-1, P-GATE-2; `ParentGate.test.ts` (happy-dom, fake timers): release at 1999 ms does not pass, 2000 ms passes, keyboard hold works, wrong sum shows a new sum.
   → Refs: SNAP-1.2 to SNAP-1.7.
 
-- [ ] **32. `image-downscale.ts`**
+- [x] **32. `image-downscale.ts`**
   `downscaleToJpeg(file)`: orientation-aware decode, `fitWithin`, canvas draw, quality ladder 0.8/0.6/0.5, 2 MB check; returns a typed result (`ok | too_big | cannot_decode`). Inject `createImageBitmap` and the canvas factory so tests can fake them.
   Tests: ladder logic with a fake encoder (stops at the first size ≤ 2 MB; `too_big` if none); decode failure; the original file is never in the output.
   → Refs: SNAP-2.3 to SNAP-2.6.
 
-- [ ] **33. `api-client.ts`**
+- [x] **33. `api-client.ts`**
   `getToken()` (storage first, then `POST /api/device`), `uploadList(blob, signal)` with one retry on 401, and the typed result in `design.md` 4.3. Server text is never copied into the result. Words from the server are passed through `clean()` again.
   Tests `api-client.test.ts` with a mocked `fetch`: happy path sends `multipart` with one `image` part and a Bearer header and no other field; 401 then success retries once; 401 twice stops; 429 reads `Retry-After`; network failure; a hostile response body (`{error:"<img onerror>"}` or `{words:["<script>"]}`) yields only fixed statuses or clean words; token kept in memory when storage throws.
   → Refs: SNAP-3.1 to SNAP-3.4, SNAP-4.1, SNAP-4.3, SNAP-4.5, SNAP-7.2.
 
-- [ ] **34. `WordReview.ts` and `dom-text.ts`**
+- [x] **34. `WordReview.ts` and `dom-text.ts`**
   Editable rows, delete buttons (44 px, `aria-label`), add field (`Enter` adds), title field, Save disabled when empty, duplicate and limit messages, instruction to delete non-spelling words. All text goes through `setText()`.
   Tests `WordReview.test.ts` (happy-dom): add, edit, delete, duplicate, 40-word limit, empty save disabled, keyboard add; P-DOM-1 with hostile strings.
   → Refs: SNAP-5.1 to SNAP-5.8, SNAP-7.1.
 
-- [ ] **35. `SnapListScreen.ts` and the parent-area entry**
+- [x] **35. `SnapListScreen.ts` and the parent-area entry**
   Stages gate → capture (two inputs, privacy notice, "Type the words myself") → busy (Cancel aborts) → review → saved. Error messages from the fixed table (SNAP-4.3). Add the "Snap a list" entry to the parent area (create a minimal parent area screen if none exists; reuse the existing screen switcher and the 200 ms fade). The entry is absent from the toy screen.
   Tests `SnapListScreen.test.ts` (happy-dom, fake api-client and downscaler): full happy path to a saved pack; each error status shows its message and keeps manual entry; Cancel aborts; storage failure shows the in-memory notice; no network call before the gate is passed; the manual path makes no network call.
   → Refs: SNAP-1.1, SNAP-1.8, SNAP-2.1, SNAP-2.2, SNAP-2.7, SNAP-4.2 to SNAP-4.4, SNAP-6.6.
+  **Done.** No parent area or screen switcher existed: `screens/ParentScreen.ts` and `screens/screen-switcher.ts` are new, and `main.ts` now composes the toy area (pack picker + "Grown-ups" button) and the parent area (design 4.4). The `ParentScreen` test lives in `SnapListScreen.test.ts`.
 
-- [ ] **36. DOM safety checks**
+- [x] **36. DOM safety checks**
   Add a happy-dom test that renders hostile words and titles (`<img src=x onerror=alert(1)>`, `</script>`, `"><svg onload=1>`) through `WordReview`, the pack picker and the error line, and asserts text only (P-DOM-1). Optional, human-run, not part of the test suite: `grep -rnE "innerHTML|outerHTML|insertAdjacentHTML|document\.write" web/src` shows no use on the paths that handle model, server or stored text.
   → Refs: SNAP-7.1.
 
-- [ ] **37. Accessibility and design pass**
+- [x] **37. Accessibility and design pass**
   Check against `.kiro/steering/design.md`: contrast of the new screens on the shell (AA), touch targets, visible focus on every control, keyboard-only run through the whole flow, `aria-live="polite"` on the busy and error line, reduced-motion and quiet-mode respected, 16 px minimum text, simple English copy. Fix findings; list what the human must check with the Colour Contrast Analyser.
   → Refs: SNAP-1.5, SNAP-1.6, SNAP-5.7, SNAP-14.4.
+  **Done (code review; not verified in a browser).** Findings fixed in `styles/parent.css`: the default orange focus ring is about 1.9 : 1 on the keycap card, so the parent area uses a dark `#1A0A2E` ring; disabled buttons keep readable text (dashed border instead of an opacity fade); file inputs are visually hidden inside button-styled labels with a `:focus-within` ring; emoji are `aria-hidden`; live lines get their text after insertion so screen readers announce them; form controls follow the dyslexia font toggle. Snap a list plays no sounds, so quiet mode is respected; the screen fade and the gate bar follow reduced motion. **Human checks with the Colour Contrast Analyser:** card text `#2A1A0A` on `#F5E6D0`; LCD lines `#6EFF6E` on `#0A0A0A`; primary buttons `#6EFF6E` on `#1A0A2E`; disabled buttons `#4A3A2A` on `#E6DCCB`; the dark focus ring on the card and on the orange shell (`#1A0A2E` on `#E8650A`, about 5.6 : 1); the toy bar label (white on `#1A0A2E`); the existing orange focus ring on the toy keycaps (outside this spec, about 1.9 : 1, likely below the 3 : 1 non-text minimum). Also do one keyboard-only run: toy → Grown-ups → Snap a list → hold Enter 2 s → Type the words myself → add words → Save → Play it now.
 
 ---
 

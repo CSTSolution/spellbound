@@ -79,10 +79,13 @@
   background: var(--key-pressed-face);
 }
 
-/* Focus ring */
+/* Focus ring: the global two-tone ring, kept together with the key's 3D side face. */
 .key:focus-visible {
-  outline: 3px solid var(--shell-highlight);
-  outline-offset: 2px;
+  outline: 2px solid var(--focus-inner);
+  outline-offset: 0;
+  box-shadow:
+    0 4px 0 var(--key-side),
+    0 0 0 5px var(--focus-outer);
 }
 
 /* ── Wide keys (backspace, submit) ─────────────────────────────────────── */

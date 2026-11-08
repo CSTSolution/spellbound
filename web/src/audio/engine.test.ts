@@ -612,3 +612,73 @@ describe('AudioEngine — Say It speech fallback regression', () => {
     expect(played).toBe(false);
   });
 });
+
+// ---------------------------------------------------------------------------
+// 8. speakEntry — custom words without audioUrl (SNAP-6.10)
+// ---------------------------------------------------------------------------
+
+describe('AudioEngine — speakEntry (SNAP-6.10)', () => {
+  function fakeSynth(): SpeechSynthesisLike & { spoken: number } {
+    const synth: SpeechSynthesisLike & { spoken: number } = {
+      spoken: 0,
+      speak(u: UtteranceLike): void {
+        synth.spoken += 1;
+        u.onend?.();
+      },
+      cancel(): void {},
+    };
+    return synth;
+  }
+
+  it('a word with no audioUrl is spoken by the browser voice and nothing is fetched', async () => {
+    const { ctx } = makeFakeCtx();
+    const urls: string[] = [];
+    const engine = new AudioEngine(() => ctx, async (url) => {
+      urls.push(url);
+      return new ArrayBuffer(0);
+    });
+    const synth = fakeSynth();
+    setSpeechSynthOverride(synth);
+    expect(await engine.speakEntry({ word: 'pumpkin' })).toBe('speech');
+    expect(synth.spoken).toBe(1);
+    expect(urls).toEqual([]);
+  });
+
+  it('no speechSynthesis and no audioUrl: resolves "none" and never throws', async () => {
+    const { ctx } = makeFakeCtx();
+    const engine = new AudioEngine(() => ctx, fakeFetch);
+    setSpeechSynthOverride(null);
+    await expect(engine.speakEntry({ word: 'cat' })).resolves.toBe('none');
+  });
+
+  it('a voice API that throws does not escape', async () => {
+    const { ctx } = makeFakeCtx();
+    const engine = new AudioEngine(() => ctx, fakeFetch);
+    setSpeechSynthOverride({
+      speak() {
+        throw new Error('blocked');
+      },
+      cancel() {},
+    });
+    await expect(engine.speakEntry({ word: 'cat' })).resolves.toBe('speech');
+  });
+
+  it('built-in words keep using their audio file', async () => {
+    const { ctx, rec } = makeFakeCtx();
+    const engine = new AudioEngine(() => ctx, fakeFetch);
+    const synth = fakeSynth();
+    setSpeechSynthOverride(synth);
+    expect(await engine.speakEntry({ word: 'cat', audioUrl: '/audio/words/cat.mp3' })).toBe('audio');
+    expect(rec.sourcesStarted).toBe(1);
+    expect(synth.spoken).toBe(0);
+  });
+
+  it('a failing audio file falls back to the voice', async () => {
+    const { ctx } = makeFakeCtx();
+    const engine = new AudioEngine(() => ctx, failingFetch);
+    const synth = fakeSynth();
+    setSpeechSynthOverride(synth);
+    expect(await engine.speakEntry({ word: 'cat', audioUrl: '/audio/words/cat.mp3' })).toBe('speech');
+    expect(synth.spoken).toBe(1);
+  });
+});

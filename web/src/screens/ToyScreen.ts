@@ -34,7 +34,7 @@ import type { WordEntry, WordPack } from '../../../shared/types/index.js';
 import { createToyShell } from '../components/ToyShell.js';
 import type { ToyShellHandle } from '../components/ToyShell.js';
 import { createModeSelector } from '../components/ModeSelector.js';
-import { speakWithFallback, speakLettersWithFallback } from '../audio/speech-fallback.js';
+import { speakWithFallback, speakLettersWithFallback, hasSpeechVoice } from '../audio/speech-fallback.js';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -63,6 +63,12 @@ export type ToyScreenOptions = {
   settings: SettingsStore;
 };
 
+/** Optional mount settings. */
+export type ToyScreenMountOptions = {
+  /** Show the "press any key" splash first (default true). False when returning from the parent area. */
+  showSplash?: boolean;
+};
+
 // ---------------------------------------------------------------------------
 // Mount function
 // ---------------------------------------------------------------------------
@@ -77,7 +83,9 @@ export function mountToyScreen(
   engine: AudioEngine,
   pack: WordPack,
   settings: SettingsStore,
+  mountOptions: ToyScreenMountOptions = {},
 ): () => void {
+  const showSplash = mountOptions.showSplash ?? true;
 
   // ── Apply initial settings side-effects ───────────────────────────────
   const initialSettings = settings.getState();
@@ -136,8 +144,11 @@ export function mountToyScreen(
     if (target === null) return;
 
     if (state.mode === 'spell') {
-      // Try AudioEngine playWord first; falls back to speech internally
-      await speakWithFallback(target.word);
+      // Recorded MP3 first; browser voice only when it did not play, like the
+      // round's speakWord path. Custom words have no recording, so they skip
+      // the fetch (SNAP-6.10: no guessed URLs).
+      const played = target.audioUrl !== undefined && (await engine.playWord(target.word));
+      if (!played) await speakWithFallback(target.word);
     } else {
       // Say It mode: letter-by-letter with 400 ms gaps (REQ-1.4, REQ-8.3)
       // Use AudioEngine.playLetterSequence if available, else fallback
@@ -195,6 +206,27 @@ export function mountToyScreen(
     shellHandle.triggerRevealUpdate();
   };
 
+  // ── No-voice hint (SNAP-6.10) ──────────────────────────────────────────
+  // A custom word has no pre-voiced audio. If the browser has no voice API
+  // either, show the word on the LCD so the child can still read it.
+  const voiceHint = document.createElement('div');
+  voiceHint.className = 'lcd-text lcd-hint';
+  voiceHint.hidden = true;
+  shellHandle.element.querySelector('.lcd-strip')?.appendChild(voiceHint);
+
+  function renderVoiceHint(): void {
+    const { phase, target } = store.getState();
+    const show =
+      (phase === 'listening' || phase === 'typing') &&
+      target !== null &&
+      target.audioUrl === undefined &&
+      !hasSpeechVoice();
+    voiceHint.hidden = !show;
+    voiceHint.textContent = show && target !== null ? `WORD: ${target.word.toUpperCase()}` : '';
+  }
+  const unsubVoiceHint = store.subscribe(renderVoiceHint);
+  renderVoiceHint();
+
   const modeSelector = createModeSelector({ store });
 
   screenEl.append(shellHandle.element, modeSelector);
@@ -223,7 +255,7 @@ export function mountToyScreen(
 
   // ── Mount ──────────────────────────────────────────────────────────────
   container.appendChild(screenEl);
-  container.appendChild(splash);
+  if (showSplash) container.appendChild(splash);
 
   // ── Audio unlock + first round ─────────────────────────────────────────
   let started = false;
@@ -253,9 +285,9 @@ export function mountToyScreen(
       return;
     }
 
-    // Don't intercept keys when an input element has focus
+    // Don't intercept keys when a form control has focus (the pack picker is a SELECT)
     const tag = (e.target as HTMLElement).tagName;
-    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
     const key = e.key;
 
@@ -288,11 +320,15 @@ export function mountToyScreen(
 
   // Touch / click on splash
   splash.addEventListener('click', handleStart);
-  splash.addEventListener('keydown', (e) => {
+  function handleSplashKey(e: KeyboardEvent): void {
     if (e.key === 'Enter' || e.key === ' ') handleStart();
-  });
+  }
+  splash.addEventListener('keydown', handleSplashKey);
 
   window.addEventListener('keydown', handleKeyDown);
+
+  // Without the splash, start the first round straight away.
+  if (!showSplash) handleStart();
 
   // ── Background floating particles ─────────────────────────────────────
   const bgParticles = document.createElement('div');
@@ -313,8 +349,13 @@ export function mountToyScreen(
   // ── Teardown ───────────────────────────────────────────────────────────
   function teardown(): void {
     window.removeEventListener('keydown', handleKeyDown);
+    splash.removeEventListener('click', handleStart);
+    splash.removeEventListener('keydown', handleSplashKey);
     unsubStore();
+    unsubVoiceHint();
     unsubSettings();
+    shellHandle.destroy();
+    modeSelector.destroy();
     clearRevealTimers();
     screenEl.remove();
     splash.remove();

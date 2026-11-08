@@ -40,13 +40,25 @@ function getSynth(): SpeechSynthesisLike | null {
   // unless explicitly injected via the module-level override.
   if (_synthOverride !== null) return _synthOverride;
   if (typeof globalThis !== 'undefined' && 'speechSynthesis' in globalThis) {
-    return globalThis.speechSynthesis as unknown as SpeechSynthesisLike;
+    const s: unknown = (globalThis as { speechSynthesis?: unknown }).speechSynthesis;
+    if (typeof s === 'object' && s !== null && typeof (s as { speak?: unknown }).speak === 'function') {
+      return s as SpeechSynthesisLike;
+    }
   }
   return null;
 }
 
 /** Module-level override for tests. Call `setSpeechSynthOverride(fake)`. */
 let _synthOverride: SpeechSynthesisLike | null = null;
+
+/** Whether a browser voice API exists (SNAP-6.10). Never throws. */
+export function hasSpeechVoice(): boolean {
+  try {
+    return getSynth() !== null;
+  } catch {
+    return false;
+  }
+}
 
 /** Inject a fake SpeechSynthesis implementation (for tests). */
 export function setSpeechSynthOverride(synth: SpeechSynthesisLike | null): void {
@@ -90,12 +102,17 @@ export function speakWithFallback(text: string, rate = 0.8): Promise<void> {
   if (synth === null) return Promise.resolve();
 
   return new Promise<void>((resolve) => {
-    const utterance = _utteranceFactory(text);
-    utterance.lang = 'en-US';
-    utterance.rate = rate;
-    utterance.onend = (): void => { resolve(); };
-    utterance.onerror = (): void => { resolve(); }; // resolve, don't reject
-    synth.speak(utterance);
+    try {
+      const utterance = _utteranceFactory(text);
+      utterance.lang = 'en-US';
+      utterance.rate = rate;
+      utterance.onend = (): void => { resolve(); };
+      utterance.onerror = (): void => { resolve(); }; // resolve, don't reject
+      synth.speak(utterance);
+    } catch {
+      // A broken or blocked voice API must never break a round (SNAP-6.10).
+      resolve();
+    }
   });
 }
 

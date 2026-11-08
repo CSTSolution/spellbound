@@ -191,6 +191,11 @@ class BudgetTracker {
 - Day key is the UTC date of `now`. Crossing midnight resets `spent` and drops pending reservations of the old day (their `settle` still returns a cost but adds to the new day only if the ticket day matches).
 - `reserve` succeeds iff `spent + reserved + worstCase ≤ dailyUsd`. It runs synchronously, so JS single-threading prevents a race between two requests.
 - `settle` with usage adds `(in × priceIn + out × priceOut)/1e6` to `spent` and removes the reservation. Without usage (provider threw), it adds the reservation as the cost (conservative). After every settle and every day reset it calls `store.save(JSON.stringify({day, spentUsd}))` inside try/catch; a failure logs one error and the in-memory total stays authoritative.
+- `release(ticket): 0` removes the reservation and adds nothing to `spent`. It is used only when the provider error proves the call was not billed (see the refund rule below) and when no client is wired.
+- **Refund rule for provider errors** (`providerNeverBilled(e)` in `ai/provider.ts`, pure). The route calls `release` instead of `settle()` iff the thrown `ProviderError` is:
+  - kind `status` or `rate_limited` with a numeric status in 400..499 (the provider rejected the request; Anthropic does not bill 4xx), or
+  - kind `connection` (an `APIConnectionError` that is **not** an `APIConnectionTimeoutError`: DNS failure, refused or reset connection, so no request reached the model).
+  Everything else keeps the reservation as the cost: kind `timeout` (`APIConnectionTimeoutError`; the model may have run), kind `status` with 5xx (including 529 overloaded), kind `unknown`, and any value that is not a `ProviderError`. The log line still says `verdict: provider_error` with `providerKind`, `providerStatus` and `costUsd` (0 for a released call). Known limit: a connection reset after the request was fully sent is refunded even if the provider ran it; this can only under-count by one worst-case call per such error, and the per-device and per-IP limits still apply (the limiter record is never refunded for provider errors).
 - On construction: `store.load()` → `null` = zero spend; otherwise parse and validate (`day` matches `^\d{4}-\d{2}-\d{2}$`, `spentUsd` finite and ≥ 0). If `day` is today, `spent = spentUsd`; if it is an earlier day, `spent = 0`; if load throws, parse fails or validation fails, `spent = dailyUsd` (fail closed) and one error line is logged.
 - `budget-file-store.ts`: `createFileBudgetStore(path, fsOps)` with `fsOps = { readFileSync, writeFileSync, renameSync, mkdirSync }` injected. `save` creates the directory, writes `path + '.tmp'`, then renames over `path`. `load` returns `null` only for a missing file (ENOENT); other errors throw. Tests use a fake `fsOps`; no test touches the real disk. `index.ts` passes the real `node:fs` functions.
 - The file holds spend only: no ids, IPs or tokens.
@@ -276,8 +281,10 @@ const canary = newCanary()
 let resp
 try { resp = await client.messages.create(buildRequest(img, canary)) }   // 30 s timeout, maxRetries 0, inside the wrapper
 catch (e) {                                   // e is a ProviderError from anthropic-client.ts
-  cost = budget.settle(ticket)                // no usage → reservation kept
-  log({ providerKind: e.kind, providerStatus: e.status })   // kind + status only, never the message
+  cost = providerNeverBilled(e)               // 4xx or pre-send connection error (3.7)
+       ? budget.release(ticket)               // → 0, reservation dropped
+       : budget.settle(ticket)                // 5xx / timeout / unknown → reservation kept
+  log({ providerKind: e.kind, providerStatus: e.status, costUsd: cost })   // kind + status only, never the message
   return 502 unreadable
 }
 const cost = budget.settle(ticket, usage(resp))
@@ -290,7 +297,7 @@ if (!v.ok) {
 log(ok); return c.json({ words: v.words })
 ```
 
-`anthropic-client.ts` wraps `messages.create` in a try/catch that checks the SDK error classes most specific first, because they extend each other: `RateLimitError` (an `APIError` with status 429), then `APIConnectionError` (includes `APIConnectionTimeoutError`; status undefined), then any other `APIError` with a numeric status (SDK 1.3.0 has no `APIStatusError` class), then any other error. It throws `ProviderError { kind: 'rate_limited' | 'status' | 'connection' | 'unknown'; status?: number }` with no message, headers or body, so nothing from the SDK error can reach a log or a response by accident.
+`anthropic-client.ts` wraps `messages.create` in a try/catch that checks the SDK error classes most specific first, because they extend each other: `RateLimitError` (an `APIError` with status 429), then `APIConnectionTimeoutError` (kind `timeout`), then `APIConnectionError` (kind `connection`; status undefined), then any other `APIError` with a numeric status (SDK 1.3.0 has no `APIStatusError` class), then any other error. It throws `ProviderError { kind: 'rate_limited' | 'status' | 'timeout' | 'connection' | 'unknown'; status?: number }` with no message, headers or body, so nothing from the SDK error can reach a log or a response by accident.
 
 `reply()` is the only place that builds an error body, from the fixed code table (SNAP-12.6). Statuses: `ai_unavailable` 503, `unauthorized` 401, `rate_limited` 429, `too_large` 413, `bad_request` 400, `unsupported_type` 415, `unreadable` 502.
 
@@ -311,6 +318,10 @@ web/src/
 ├── lib/safe-storage.ts              try/catch wrapper with memory fallback
 ├── lib/custom-packs.ts              load/save/delete + validation (uses safe-storage)
 ├── lib/dom-text.ts                  setText(el, s) = el.textContent = s (single audited sink)
+├── lib/snap-messages.ts             fixed parent-facing messages (SNAP-4.3 table and client errors)
+├── components/PackPicker.ts         <select> of built-in + custom packs, text marker for custom
+├── screens/ParentScreen.ts          parent area: Snap a list entry, saved lists, delete
+├── screens/screen-switcher.ts       one screen at a time, 200 ms fade
 └── lib/packs.ts                     (existing) extended to list custom packs next to built-in
 ```
 
@@ -332,6 +343,20 @@ web/src/
 5. The pack registry (`lib/packs.ts`) returns built-in packs, then custom packs, each with a `kind` label.
 
 `WordPack` in `shared/types` gets one optional field: `kind?: 'built-in' | 'custom'` (absent = built-in), so the picker can add a text label.
+
+### 4.4 Client implementation notes (Phase 5)
+
+The toy had no pack picker, parent area or screen switcher before Phase 5, so these are new and minimal.
+
+- **Screen switcher** (`web/src/screens/screen-switcher.ts`). `createScreenSwitcher(root)` holds one screen at a time: `show(mount)` tears down the current screen (removing its listeners, including the toy's global `keydown`) and mounts the next in a fresh `.screen` element with a 200 ms opacity fade-in (CSS). Reduced motion (OS or in-app flag) makes it instant through the existing global rule in `base.css`. Tearing down the toy while the parent area is open stops toy key handling from reacting to parent typing.
+- **Toy area.** `main.ts` mounts a toy bar (pack picker + a "Grown-ups" button) above `ToyScreen`. The "Snap a list" entry lives only in the parent area (SNAP-1.1). `mountToyScreen` gets an optional `{ showSplash }` (default `true`) so returning from the parent area does not show the splash again. `ToyScreen`'s key handler also ignores keys while a `SELECT` has focus (the picker), next to the existing `INPUT`/`TEXTAREA` rule.
+- **Pack picker** (`components/PackPicker.ts`): one native `<select>` with two `<optgroup>`s, "Word packs" (built-in) and "My lists" (custom), and each custom option's text ends with " (my list)", so the marker is text, not colour. Option text is set with `textContent`. Changing the pack remounts the toy with the new pack.
+- **Parent area** (`screens/ParentScreen.ts`): heading, "Snap a list" button, the list of saved custom packs with a Delete button each (confirmation, SNAP-6.9), and "Back to the toy". "Snap a list" mounts `SnapListScreen` in place; leaving the parent area tears everything down, so the gate state resets (SNAP-1.7).
+- **Custom pack store** (`custom-packs.ts`): pure `parseStoredPacks`, `savePack(packs, pack) → { packs, status: 'ok' | 'limit' }`, `deletePack(packs, id)`, `buildCustomPack(title, words, random)`, and `createCustomPackStore(storage)`, which keeps the list in memory, persists via `safe-storage` (key `spellbound-custom-packs`), and reports `saved | memory_only | limit`. `buildCustomPack` adds the letters-only alternative for words with `'` or `-` (SNAP-6.4); `parseStoredPacks` ignores any stored `alternatives`/`audioUrl` and rebuilds entries from the word.
+- **Audio fallback** (SNAP-6.10). `AudioEngine.speakEntry(entry)` plays `entry.audioUrl` when present (falling back to speech on failure) and otherwise speaks the word with `speechSynthesis`; it never throws and never fetches a guessed URL for a word without `audioUrl`. `main.ts` uses it for the `speakWord` effect, reading the entry from the round state. `hasSpeechVoice()` in `speech-fallback.ts` reports whether a voice API exists; when the target has no `audioUrl` and there is no voice, `ToyScreen` shows the word on the LCD (`.lcd-hint`) and the replay control stays visible.
+- **API client statuses** (`api-client.ts`), mapped by HTTP status only, never by body text: 400/413/415 → `bad_photo`; 401 (after one retry) → `unauthorized`; 429 → `rate_limited` (+ `retryAfterSec` from an integer `Retry-After` of 1..86 400); 502 → `unreadable`; 503 → `unavailable`; `fetch` throws → `network`; aborted → `aborted`; any other status, or a 200 whose body is not `{words: string[]}` → `unreadable` for 200 and `server` for the rest. The same mapping applies to `POST /api/device`. A 200 word list is re-filtered with `finaliseWords`. The token is accepted only if it matches `^sb1\.[A-Za-z0-9_-]+\.\d+\.[A-Za-z0-9_-]+$` and is ≤ 200 chars; storage key `spellbound-device-token`. Requests use `credentials: 'omit'` and `cache: 'no-store'`; no `Content-Type` is set on the upload so the browser writes the multipart boundary.
+- **Fixed messages** (`lib/snap-messages.ts`): the SNAP-4.3 table plus `server` → "Something went wrong. Please try again.", and the client-side messages of SNAP-2.4, 2.6, 2.7, 6.6 and 6.8. `rate_limited` with `retryAfterSec` says "in 1 minute", "in N minutes" (≤ 60) or "in about N hours".
+- **Upload trigger.** Choosing a photo is the confirmation (SNAP-4.1/4.2): the client downscales and uploads at once; while busy the photo controls are disabled and Cancel aborts.
 
 ## 5. Rendering rule
 
@@ -385,7 +410,8 @@ Each property is a fast-check test (`fc.assert(fc.property(...))`, default 100 r
 - **P-RL-6 (refund).** `hit` then `refund` on the same key leaves later `allowed` results equal to those of a limiter that never saw that hit; `refund` on an empty key is a no-op and never throws.
 - **P-STR-1.** With threshold `N` per window `W`: fewer than `N` strikes in any window `W` never blocks; the Nth strike blocks; the block ends after the block duration.
 - **P-BUD-1 (never over budget).** For any sequence of `reserve`/`settle` operations with `settle` costs ≤ the reservation, `spent + reserved ≤ dailyUsd` after every successful reserve.
-- **P-BUD-2.** After a failed reserve, state is unchanged. After `settle` without usage, `spent` increases by exactly the worst-case amount.
+- **P-BUD-2.** After a failed reserve, state is unchanged. After `settle` without usage, `spent` increases by exactly the worst-case amount. After `release`, `spent` is unchanged and the reservation is gone.
+- **P-BUD-5 (provider refund rule).** For any `ProviderError`, `providerNeverBilled` is true iff (kind `status` or `rate_limited` with status in 400..499) or kind `connection`. Through the route: a 4xx or `connection` error leaves `spentUsd` at 0 and logs `costUsd: 0`; a `timeout`, 5xx or `unknown` error adds exactly the worst case. In every case the device and IP limiter counts stay charged.
 - **P-BUD-3.** Crossing UTC midnight resets `spent`.
 - **P-BUD-4 (persistence).** For any sequence of reserve/settle calls with a fake store, a new `BudgetTracker` built on the same store on the same UTC day has the same `spent`. A store holding yesterday's day gives `spent = 0`. A store that throws, or holds any non-JSON, wrong-shape, negative or non-finite value, gives a tracker where `reserve` fails (fail closed). A store whose `save` throws never makes `settle` throw. The file store (fake `fsOps`) writes the temp file first and renames; a missing file loads as `null`.
 - **P-REQ-1 (request shape).** For any image bytes and any canary, `buildRequest` has the keys `model`, `max_tokens` (1024), `thinking` (`{type:'disabled'}`), `output_config` (`effort: 'low'`), `system`, `messages` and no others; it has no `temperature`, `top_p`, `top_k`, `tools` or `tool_choice`; `user` content is exactly `[image block, text block]`; the sent schema has only the keys `type`, `properties`, `items`, `required`, `additionalProperties` (no `pattern`, `minLength`, `maxLength`, `maxItems`); the only fields that vary with the input are `source.data` and `source.media_type`.

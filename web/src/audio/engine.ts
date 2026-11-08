@@ -19,7 +19,8 @@
 
 import { letterAudioUrl, wordAudioUrl } from './word-manifest.js';
 import { SFX_RECIPES, type MinimalAudioContext, type SfxName } from './sfx.js';
-import { speakWithFallback } from './speech-fallback.js';
+import { hasSpeechVoice, speakWithFallback } from './speech-fallback.js';
+import type { WordEntry } from '../../../shared/types/index.js';
 
 // ---------------------------------------------------------------------------
 // Minimal interfaces for dependency injection
@@ -125,6 +126,26 @@ export class AudioEngine {
   async playWord(word: string): Promise<boolean> {
     const url = wordAudioUrl(word);
     return this.#playUrl(url);
+  }
+
+  /**
+   * Speak one word entry (SNAP-6.10).
+   *  - With `audioUrl`: play that file; if it fails, use the browser voice.
+   *  - Without `audioUrl` (custom words): use the browser voice directly; no
+   *    guessed URL is fetched.
+   * Returns which path produced sound ('audio' | 'speech' | 'none').
+   * Never throws; quiet mode does NOT suppress this.
+   */
+  async speakEntry(entry: WordEntry): Promise<'audio' | 'speech' | 'none'> {
+    try {
+      if (entry.audioUrl !== undefined && (await this.#playUrl(entry.audioUrl))) return 'audio';
+      if (!hasSpeechVoice()) return 'none';
+      await speakWithFallback(entry.word);
+      return 'speech';
+    } catch (err) {
+      this.#reportError(err);
+      return 'none';
+    }
   }
 
   /**

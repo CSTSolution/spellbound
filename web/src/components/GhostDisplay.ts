@@ -161,6 +161,8 @@ export type GhostDisplayHandle = {
    * to force a DOM re-render outside the normal store-subscription cycle.
    */
   triggerRevealUpdate: () => void;
+  /** Remove the store subscription. Safe to call more than once. */
+  destroy: () => void;
 };
 
 /**
@@ -241,7 +243,18 @@ export function createGhostDisplay(opts: GhostDisplayOptions): GhostDisplayHandl
   }
 
   render();
-  store.subscribe(render);
+  const unsubscribe = store.subscribe(render);
 
-  return { element: root, triggerRevealUpdate: render };
+  let destroyed = false;
+  return {
+    element: root,
+    triggerRevealUpdate: () => {
+      if (!destroyed) render();
+    },
+    destroy: () => {
+      if (destroyed) return;
+      destroyed = true;
+      unsubscribe();
+    },
+  };
 }

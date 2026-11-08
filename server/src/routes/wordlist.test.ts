@@ -172,21 +172,28 @@ describe('POST /api/wordlist: layer 1 errors (the model is never called)', () =>
   });
 });
 
-describe('POST /api/wordlist: provider failures (P-ERR-1)', () => {
-  const cases: Array<{ name: string; error: unknown; kind: string; status?: number }> = [
-    { name: 'rate_limited', error: new ProviderError('rate_limited', 429), kind: 'rate_limited', status: 429 },
-    { name: 'status', error: new ProviderError('status', 500), kind: 'status', status: 500 },
-    { name: 'connection', error: new ProviderError('connection'), kind: 'connection' },
-    { name: 'unknown', error: new ProviderError('unknown'), kind: 'unknown' },
+describe('POST /api/wordlist: provider failures (P-ERR-1, P-BUD-5)', () => {
+  // charged: true = reservation kept as cost (usage unknown); false = released (provider never billed).
+  const cases: Array<{ name: string; error: unknown; kind: string; status?: number; charged: boolean }> = [
+    { name: 'rate_limited 429', error: new ProviderError('rate_limited', 429), kind: 'rate_limited', status: 429, charged: false },
+    { name: 'status 400', error: new ProviderError('status', 400), kind: 'status', status: 400, charged: false },
+    { name: 'status 401', error: new ProviderError('status', 401), kind: 'status', status: 401, charged: false },
+    { name: 'status 403', error: new ProviderError('status', 403), kind: 'status', status: 403, charged: false },
+    { name: 'status 500', error: new ProviderError('status', 500), kind: 'status', status: 500, charged: true },
+    { name: 'status 529', error: new ProviderError('status', 529), kind: 'status', status: 529, charged: true },
+    { name: 'connection', error: new ProviderError('connection'), kind: 'connection', charged: false },
+    { name: 'timeout', error: new ProviderError('timeout'), kind: 'timeout', charged: true },
+    { name: 'unknown', error: new ProviderError('unknown'), kind: 'unknown', charged: true },
     {
       name: 'a plain Error whose message holds secrets',
       error: new Error(`${TEST_API_KEY} ${TEST_SECRET} claude-haiku-5-5 You read a photo of a school spelling list`),
       kind: 'unknown',
+      charged: true,
     },
   ];
 
   for (const c of cases) {
-    it(`${c.name}: 502 unreadable, log has kind and status only, reservation kept as the cost`, async () => {
+    it(`${c.name}: 502 unreadable, log has kind and status only, ${c.charged ? 'reservation kept as the cost' : 'reservation refunded'}`, async () => {
       const h = makeHarness();
       h.client.reply = () => {
         throw c.error;
@@ -204,7 +211,14 @@ describe('POST /api/wordlist: provider failures (P-ERR-1)', () => {
       expect(all).not.toContain('claude-haiku-5-5 You read');
       expectCleanLogs(h);
       expect(h.budget.reservedUsd).toBe(0);
-      expect(h.budget.spentUsd).toBeCloseTo(h.budget.worstCaseUsd(), 10);
+      if (c.charged) {
+        expect(h.budget.spentUsd).toBeCloseTo(h.budget.worstCaseUsd(), 10);
+        expect(line?.['costUsd']).toBeCloseTo(h.budget.worstCaseUsd(), 10);
+      } else {
+        expect(h.budget.spentUsd).toBe(0);
+        expect(line?.['costUsd']).toBe(0);
+      }
+      // The device call count is never refunded for provider errors.
       expect(deviceCount(h)).toBe(1);
     });
   }
@@ -292,7 +306,7 @@ describe('POST /api/wordlist: properties at route level', () => {
   });
 
   it('P-ERR-1: any error message thrown by the client stays out of the response and the logs', async () => {
-    const kinds = fc.constantFrom<'rate_limited' | 'status' | 'connection' | 'unknown'>('rate_limited', 'status', 'connection', 'unknown');
+    const kinds = fc.constantFrom<'rate_limited' | 'status' | 'timeout' | 'connection' | 'unknown'>('rate_limited', 'status', 'timeout', 'connection', 'unknown');
     await fc.assert(
       fc.asyncProperty(fc.string({ minLength: 8 }), kinds, async (message, kind) => {
         const h = makeHarness();

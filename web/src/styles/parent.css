@@ -1,0 +1,449 @@
+/**
+ * parent.css — toy area bar, pack picker, parent area, parent gate,
+ * Snap a list and the word review.
+ *
+ * Same toy language as shell.css: the parent area is an orange shell
+ * with a keycap-coloured "paper" card inside; status lines look like the
+ * LCD strip. Contrast (computed, WCAG 2.x; the human re-checks with the
+ * Colour Contrast Analyser):
+ *   #2A1A0A on #F5E6D0 (card text, keycap buttons)  ≈ 13.7 : 1
+ *   #6EFF6E on #0A0A0A (LCD lines, primary buttons)  ≈ 15.3 : 1
+ *   #6EFF6E on #1A0A2E (primary buttons)             ≈ 13.9 : 1
+ *   #FFFFFF on #1A0A2E (toy bar label)               ≈ 18.0 : 1
+ *   #1A0A2E focus ring on #F5E6D0 / on #E8650A       ≈ 13.9 : 1 / ≈ 5.6 : 1
+ * Targets: every control ≥ 48 × 48 px except the review delete buttons
+ * (44 × 44 px, SNAP-5.2). Text ≥ 16 px.
+ */
+
+/* ── Screen switcher: 200 ms fade (reduced motion: off via base.css) ──── */
+.screen {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+}
+
+.screen--fade {
+  animation: screen-fade-in var(--t-fade) ease-out;
+}
+
+@keyframes screen-fade-in {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+/* ── Visually hidden (still focusable) ─────────────────────────────────── */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ── Shared buttons (keycap look) ──────────────────────────────────────── */
+.big-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-sm);
+  min-height: 48px;
+  min-width: 48px;
+  padding: var(--space-sm) var(--space-md);
+  border-radius: 0.75rem;
+  font-family: var(--font-ui);
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--key-text);
+  background: var(--key-face);
+  box-shadow: 0 3px 0 var(--key-side);
+  cursor: pointer;
+  transition: transform var(--t-key-press) ease-in-out,
+              box-shadow var(--t-key-press) ease-in-out,
+              background var(--t-key-press) ease-in-out;
+}
+
+.big-btn:hover {
+  background: var(--key-pressed-face);
+}
+
+.big-btn:active,
+.big-btn.is-held {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 var(--key-side);
+}
+
+.big-btn--primary {
+  background: #1A0A2E;
+  color: var(--lcd-text);
+  box-shadow: 0 3px 0 #000;
+}
+
+.big-btn--primary:hover {
+  background: #2A1A40;
+}
+
+.big-btn:disabled,
+.big-btn[disabled] {
+  cursor: not-allowed;
+  /* Keep text readable (no opacity fade): dashed border + text marks it disabled. */
+  background: #E6DCCB;
+  color: #4A3A2A;
+  box-shadow: none;
+  border: 2px dashed #4A3A2A;
+}
+
+.btn-icon {
+  font-size: 1.25rem;
+  line-height: 1;
+}
+
+/* File inputs live inside a label styled as a button. */
+.big-btn--file {
+  position: relative;
+}
+
+.big-btn--file:focus-within {
+  outline: 2px solid var(--focus-inner);
+  outline-offset: 0;
+  box-shadow:
+    0 3px 0 var(--key-side),
+    0 0 0 5px var(--focus-outer);
+}
+
+.link-btn {
+  min-height: 48px;
+  min-width: 48px;
+  padding: var(--space-sm) var(--space-xs);
+  font-family: var(--font-ui);
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--key-text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  border-radius: 50%;
+  font-size: 1.1rem;
+  font-weight: 700;
+  color: var(--key-text);
+  background: var(--key-face);
+  box-shadow: 0 2px 0 var(--key-side);
+}
+
+.icon-btn:hover {
+  background: var(--key-pressed-face);
+}
+
+.text-input {
+  min-height: 48px;
+  width: 100%;
+  padding: var(--space-sm) var(--space-md);
+  border: 2px solid #4A3A2A;
+  border-radius: 0.5rem;
+  background: #FFFDF8;
+  color: var(--key-text);
+  font-family: var(--font-ui);
+  font-size: 1.125rem; /* ≥ 16 px also stops iOS zoom on focus */
+}
+
+.text-input:disabled {
+  background: #E6DCCB;
+  cursor: not-allowed;
+}
+
+/* ── Toy area bar (on the dark purple background) ──────────────────────── */
+.toy-area {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+}
+
+.toy-bar {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  width: 100%;
+  max-width: 480px;
+  padding: var(--space-md) var(--space-md) 0;
+}
+
+.toy-mount {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+}
+
+.pack-picker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  flex: 1 1 200px;
+}
+
+.pack-picker__label {
+  font-size: 1rem;
+  font-weight: 700;
+  color: #FFFFFF;
+}
+
+.pack-picker__select {
+  min-height: 48px;
+  padding: var(--space-sm) var(--space-md);
+  border-radius: 0.75rem;
+  border: none;
+  background: var(--key-face);
+  color: var(--key-text);
+  font-family: var(--font-ui);
+  font-size: 1rem;
+  font-weight: 700;
+  box-shadow: 0 3px 0 var(--key-side);
+}
+
+/* ── Parent area: orange shell + keycap card ───────────────────────────── */
+.parent-panel {
+  position: relative;
+  z-index: 1;
+  max-width: 560px;
+  margin: var(--space-md);
+}
+
+.panel-card {
+  background: var(--key-face);
+  color: var(--key-text);
+  border-radius: 1rem;
+  padding: var(--space-lg);
+  box-shadow: 0 3px 0 var(--key-side) inset, 0 2px 6px rgba(0, 0, 0, 0.35);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+/* Parent area: uses the same global two-tone focus ring (base.css). */
+.big-btn:focus-visible {
+  box-shadow:
+    0 3px 0 var(--key-side),
+    0 0 0 5px var(--focus-outer);
+}
+
+.panel-title {
+  font-family: var(--font-ui);
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.panel-title:focus {
+  outline: none; /* focused by script only (tabindex=-1) to move the reading position */
+}
+
+.panel-subtitle {
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.panel-text,
+.notice {
+  font-size: 1rem;
+  line-height: 1.5;
+}
+
+.notice {
+  padding: var(--space-sm) var(--space-md);
+  border-left: 6px solid var(--shell-base);
+  background: #FFF6E8;
+  border-radius: 0.5rem;
+}
+
+.field-label {
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.panel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}
+
+.status-line {
+  min-height: 1.5em;
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+/* LCD-style line for busy and error messages. */
+.lcd-line {
+  background: var(--lcd-bg);
+  color: var(--lcd-text);
+  font-family: var(--font-ui);
+  font-size: 1.0625rem;
+  font-weight: 700;
+  line-height: 1.4;
+  padding: var(--space-sm) var(--space-md);
+  border-radius: 0.5rem;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.8) inset;
+}
+
+.lcd-line[hidden] {
+  display: none;
+}
+
+.lcd-line--busy::before {
+  content: '👻 ';
+}
+
+/* ── Pack list in the parent area ──────────────────────────────────────── */
+.pack-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+.pack-list__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: var(--space-sm);
+  border-radius: 0.5rem;
+  background: #FFFDF8;
+}
+
+.pack-list__name {
+  flex: 1 1 8rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+/* ── Parent gate ───────────────────────────────────────────────────────── */
+.parent-gate {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.parent-gate__hold {
+  min-height: 64px;
+  font-size: 1.125rem;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: none;
+}
+
+.parent-gate__bar {
+  height: 16px;
+  border-radius: 8px;
+  background: var(--lcd-bg);
+  overflow: hidden;
+  border: 2px solid #4A3A2A;
+}
+
+.parent-gate__fill {
+  height: 100%;
+  width: 0;
+  background: var(--lcd-text);
+  transition: width 50ms linear;
+}
+
+/* Reduced motion: the bar jumps in 25 % steps and never animates. */
+.parent-gate__fill--steps {
+  transition: none;
+}
+
+.parent-gate__progress,
+.parent-gate__sum-msg {
+  min-height: 1.5em;
+  font-weight: 700;
+}
+
+.parent-gate__sum {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+.parent-gate__sum[hidden] {
+  display: none;
+}
+
+.parent-gate__sum-label {
+  font-size: 1.125rem;
+  font-weight: 700;
+}
+
+/* ── Word review ───────────────────────────────────────────────────────── */
+.word-review {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+.word-review__list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  max-height: 50vh;
+  overflow-y: auto;
+  padding: 2px 6px 2px 2px; /* room for focus rings */
+}
+
+.word-review__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.word-review__add {
+  display: flex;
+  gap: var(--space-sm);
+}
+
+.word-review__full[hidden] {
+  display: none;
+}
+
+/* ── LCD hint when no voice exists (ToyScreen, SNAP-6.10) ──────────────── */
+.lcd-hint[hidden] {
+  display: none;
+}
+
+@media (max-width: 420px) {
+  .panel-card {
+    padding: var(--space-md);
+  }
+
+  .parent-panel {
+    margin: var(--space-sm);
+  }
+}
+
+/* Dyslexia-friendly font also reaches form controls (they do not inherit by default). */
+html[data-dyslexia-font='true'] .text-input,
+html[data-dyslexia-font='true'] .pack-picker__select,
+html[data-dyslexia-font='true'] .big-btn,
+html[data-dyslexia-font='true'] .link-btn,
+html[data-dyslexia-font='true'] .lcd-line {
+  font-family: var(--font-dyslexia);
+  letter-spacing: 0.05em;
+  word-spacing: 0.1em;
+}

@@ -398,3 +398,44 @@ describe('createFileBudgetStore', () => {
     expect(t.reserve(T0)).toEqual({ ok: false });
   });
 });
+
+describe('BudgetTracker.release (refund rule, design 3.7)', () => {
+  it('drops the reservation, adds no spend and returns 0', () => {
+    const store = new FakeStore();
+    const t = tracker(store, 1);
+    const r = t.reserve(T0);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(t.reservedUsd).toBeCloseTo(WORST, 12);
+    expect(t.release(r.ticket)).toBe(0);
+    expect(t.reservedUsd).toBe(0);
+    expect(t.spentUsd).toBe(0);
+  });
+
+  it('a released ticket cannot be settled afterwards, and releasing twice is a no-op', () => {
+    const t = tracker(new FakeStore(), 1);
+    const r = t.reserve(T0);
+    if (!r.ok) throw new Error('reserve failed');
+    t.release(r.ticket);
+    t.release(r.ticket);
+    t.settle(r.ticket);
+    expect(t.spentUsd).toBe(0);
+  });
+
+  it('P-BUD-2 (release): for any mix of settle and release, spent counts only settled tickets', () => {
+    fc.assert(
+      fc.property(fc.array(fc.boolean(), { maxLength: 30 }), (releases) => {
+        const t = tracker(new FakeStore(), 100);
+        let expected = 0;
+        for (const rel of releases) {
+          const r = t.reserve(T0);
+          if (!r.ok) continue;
+          if (rel) t.release(r.ticket);
+          else expected += t.settle(r.ticket);
+        }
+        expect(t.spentUsd).toBeCloseTo(expected, 12);
+        expect(t.reservedUsd).toBe(0);
+      }),
+    );
+  });
+});

@@ -35,6 +35,8 @@ export type ToyShellOptions = {
 export type ToyShellHandle = {
   element: HTMLElement;
   triggerRevealUpdate: () => void;
+  /** Remove every store/settings subscription and DOM listener the shell owns. */
+  destroy: () => void;
 };
 
 /**
@@ -86,24 +88,28 @@ export function createToyShell(opts: ToyShellOptions): ToyShellHandle {
     dyslexiaBtn.style.textDecoration = s.dyslexiaFont ? 'underline' : 'none';
   }
 
-  quietBtn.addEventListener('click', () => {
+  function onQuiet(): void {
     settings.setQuietMode(!settings.getState().quietMode);
     // Note: engine.setQuiet() and DOM updates are applied by ToyScreen
     // via settings.subscribe(). We call updateSettingButtons() here only
     // for immediate button-state feedback (the subscription fires too, which
     // is a no-op re-render — harmless).
     updateSettingButtons();
-  });
+  }
 
-  motionBtn.addEventListener('click', () => {
+  function onMotion(): void {
     settings.setReducedMotion(!settings.getState().reducedMotion);
     updateSettingButtons();
-  });
+  }
 
-  dyslexiaBtn.addEventListener('click', () => {
+  function onDyslexia(): void {
     settings.setDyslexiaFont(!settings.getState().dyslexiaFont);
     updateSettingButtons();
-  });
+  }
+
+  quietBtn.addEventListener('click', onQuiet);
+  motionBtn.addEventListener('click', onMotion);
+  dyslexiaBtn.addEventListener('click', onDyslexia);
 
   settingsRow.append(quietBtn, motionBtn, dyslexiaBtn);
 
@@ -137,10 +143,22 @@ export function createToyShell(opts: ToyShellOptions): ToyShellHandle {
 
   // Keep buttons in sync when settings change externally (e.g. from ToyScreen
   // reading the OS preference on init).
-  settings.subscribe(updateSettingButtons);
+  const unsubSettings = settings.subscribe(updateSettingButtons);
 
+  let destroyed = false;
   return {
     element: shell,
     triggerRevealUpdate: ghostHandle.triggerRevealUpdate,
+    destroy: () => {
+      if (destroyed) return;
+      destroyed = true;
+      unsubSettings();
+      quietBtn.removeEventListener('click', onQuiet);
+      motionBtn.removeEventListener('click', onMotion);
+      dyslexiaBtn.removeEventListener('click', onDyslexia);
+      ghostHandle.destroy();
+      attemptDisplay.destroy();
+      replayBtn.destroy();
+    },
   };
 }

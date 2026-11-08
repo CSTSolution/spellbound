@@ -11,7 +11,7 @@
 import type { WordsRequest } from '../guards/scope.js';
 
 /** How a provider call failed. Carries no message, headers or body (SNAP-12.7). */
-export type ProviderErrorKind = 'rate_limited' | 'status' | 'connection' | 'unknown';
+export type ProviderErrorKind = 'rate_limited' | 'status' | 'timeout' | 'connection' | 'unknown';
 
 export class ProviderError extends Error {
   readonly kind: ProviderErrorKind;
@@ -40,4 +40,22 @@ export interface AnthropicLike {
     /** Throws `ProviderError` only. */
     create(args: WordsRequest): Promise<ProviderResponse>;
   };
+}
+
+/**
+ * Refund rule (design 3.7, SNAP-9.9): true only when the error proves the
+ * provider did not bill the call, so the budget reservation can be released.
+ *  - an HTTP 4xx rejection (`status` or `rate_limited` with status 400..499);
+ *  - a connection error that is not a timeout (no request reached the model).
+ * Timeouts, 5xx, `unknown` and anything that is not a ProviderError keep the
+ * reservation as the cost, because usage is unknown.
+ */
+export function providerNeverBilled(error: unknown): boolean {
+  if (!(error instanceof ProviderError)) return false;
+  if (error.kind === 'connection') return true;
+  if (error.kind === 'status' || error.kind === 'rate_limited') {
+    const s = error.status;
+    return typeof s === 'number' && Number.isInteger(s) && s >= 400 && s <= 499;
+  }
+  return false;
 }

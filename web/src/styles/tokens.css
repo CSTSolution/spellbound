@@ -31,6 +31,10 @@
   --color-miss:       #FF8C3A;
   --color-reveal:     #FFD700;
 
+  /* ── Focus ring (two-tone, >= 3:1 on keycaps, shell and page) ──────── */
+  --focus-inner:      #1A0A2E;
+  --focus-outer:      #FFFFFF;
+
   /* ── Typography ────────────────────────────────────────────────────── */
   --font-lcd:         'VT323', 'Courier New', monospace;
   --font-ui:          'Nunito', 'Fredoka One', sans-serif;

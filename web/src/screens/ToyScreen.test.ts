@@ -24,6 +24,7 @@ import { mountToyScreen } from './ToyScreen.js';
 import type { EffectHandlers } from '../store/round.js';
 import type { AudioEngine } from '../audio/engine.js';
 import type { WordPack } from '../../../shared/types/index.js';
+import { setSpeechSynthOverride } from '../audio/speech-fallback.js';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -410,5 +411,87 @@ describe('Dyslexia font toggle', () => {
     // ToyScreen subscribes and applies the attribute
     // Allow the microtask/synchronous subscriber to fire
     expect(document.documentElement.dataset['dyslexiaFont']).toBe('true');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// E9 — Custom packs (SNAP-6.4, SNAP-6.10)
+// ---------------------------------------------------------------------------
+
+describe('E9 — custom packs and the no-voice fallback', () => {
+  const CUSTOM_PACK: WordPack = {
+    id: 'custom-0123456789ab',
+    title: 'My list',
+    ageRange: { min: 6, max: 10 },
+    words: [{ word: 'ghost' }],
+    kind: 'custom',
+  };
+
+  function mountCustom(): { container: HTMLElement; store: ReturnType<typeof createRoundStore>; teardown: () => void } {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const handlers: EffectHandlers = {
+      playSfx: vi.fn(),
+      speakWord: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
+      spellLetters: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
+      recordSrs: vi.fn(),
+      scheduleTimer: (ms, event, dispatch) => {
+        const id = setTimeout(() => dispatch(event), ms);
+        return () => clearTimeout(id);
+      },
+    };
+    const store = createRoundStore(handlers);
+    const settings = createSettingsStore({ getItem: () => null, setItem: () => undefined }, null);
+    const teardown = mountToyScreen(container, store, makeFakeEngine(), CUSTOM_PACK, settings, { showSplash: false });
+    return { container, store, teardown };
+  }
+
+  afterEach(() => {
+    setSpeechSynthOverride(null);
+    vi.unstubAllGlobals();
+  });
+
+  it('without the splash, the first custom word starts at once and plays to correct', async () => {
+    vi.stubGlobal('speechSynthesis', undefined);
+    const { container, store, teardown } = mountCustom();
+    expect(container.querySelector('.splash')).toBeNull();
+    expect(store.getState().target?.word).toBe('ghost');
+    await vi.runOnlyPendingTimersAsync();
+    expect(store.getState().phase).toBe('typing');
+    for (const ch of 'ghost') store.dispatch({ type: 'LETTER', letter: ch });
+    store.dispatch({ type: 'SUBMIT' });
+    expect(store.getState().phase).toBe('feedback-correct');
+    teardown();
+  });
+
+  it('no voice API: the word is shown on the LCD and the replay control stays visible; no throw', async () => {
+    vi.stubGlobal('speechSynthesis', undefined);
+    const { container, store, teardown } = mountCustom();
+    await vi.runOnlyPendingTimersAsync();
+    expect(store.getState().phase).toBe('typing');
+    const hint = container.querySelector<HTMLElement>('.lcd-strip .lcd-hint');
+    expect(hint?.hidden).toBe(false);
+    expect(hint?.textContent).toBe('WORD: GHOST');
+    const replay = container.querySelector<HTMLButtonElement>('.replay-btn');
+    expect(replay?.hidden).toBe(false);
+    expect(() => replay?.click()).not.toThrow();
+    teardown();
+  });
+
+  it('with a voice API the word is not shown', () => {
+    setSpeechSynthOverride({ speak: () => undefined, cancel: () => undefined });
+    const { container, teardown } = mountCustom();
+    expect(container.querySelector<HTMLElement>('.lcd-hint')?.hidden).toBe(true);
+    teardown();
+  });
+
+  it('keys typed while the pack picker (SELECT) has focus do not reach the toy', async () => {
+    const { container, store, teardown } = mountCustom();
+    await vi.runOnlyPendingTimersAsync();
+    const select = document.createElement('select');
+    container.appendChild(select);
+    select.dispatchEvent(new KeyboardEvent('keydown', { key: 'g', bubbles: true }));
+    expect(store.getState().attempt).toBe('');
+    teardown();
   });
 });

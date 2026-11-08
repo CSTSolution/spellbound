@@ -109,6 +109,16 @@ export class BudgetTracker {
     return cost;
   }
 
+  /**
+   * Drop the reservation without adding any spend (the provider proved it did
+   * not bill the call, design 3.7 refund rule). Returns 0. No-op for a ticket
+   * that is already settled or from an earlier day.
+   */
+  release(ticket: Ticket): number {
+    this.pending.delete(ticket.id);
+    return 0;
+  }
+
   private costOf(ticket: Ticket, usage: Usage | undefined): number {
     if (
       usage === undefined ||

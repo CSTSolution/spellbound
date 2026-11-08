@@ -11,6 +11,8 @@
  */
 
 import type { RoundStore } from '../store/round.js';
+import { createDisposer, listen, withDestroy } from '../lib/destroyable.js';
+import type { Destroyable } from '../lib/destroyable.js';
 
 export type ReplayButtonOptions = {
   store: RoundStore;
@@ -21,8 +23,9 @@ export type ReplayButtonOptions = {
 /**
  * Creates the ReplayButton element and subscribes to the store.
  */
-export function createReplayButton(opts: ReplayButtonOptions): HTMLElement {
+export function createReplayButton(opts: ReplayButtonOptions): Destroyable {
   const { store, onReplay } = opts;
+  const disposer = createDisposer();
 
   const btn = document.createElement('button');
   btn.type = 'button';
@@ -39,7 +42,7 @@ export function createReplayButton(opts: ReplayButtonOptions): HTMLElement {
 
   btn.append(iconSpan, labelSpan);
 
-  btn.addEventListener('click', () => {
+  listen(disposer, btn, 'click', () => {
     onReplay();
   });
 
@@ -51,7 +54,7 @@ export function createReplayButton(opts: ReplayButtonOptions): HTMLElement {
   }
 
   render();
-  store.subscribe(render);
+  disposer.add(store.subscribe(render));
 
-  return btn;
+  return withDestroy(btn, disposer.run);
 }

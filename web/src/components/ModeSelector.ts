@@ -9,6 +9,8 @@
  */
 
 import type { RoundStore } from '../store/round.js';
+import { createDisposer, listen, withDestroy } from '../lib/destroyable.js';
+import type { Destroyable } from '../lib/destroyable.js';
 
 export type ModeSelectorOptions = {
   store: RoundStore;
@@ -17,8 +19,9 @@ export type ModeSelectorOptions = {
 /**
  * Creates the ModeSelector element.
  */
-export function createModeSelector(opts: ModeSelectorOptions): HTMLElement {
+export function createModeSelector(opts: ModeSelectorOptions): Destroyable {
   const { store } = opts;
+  const disposer = createDisposer();
 
   const root = document.createElement('div');
   root.className = 'mode-selector';
@@ -37,11 +40,11 @@ export function createModeSelector(opts: ModeSelectorOptions): HTMLElement {
   sayItBtn.textContent = '🔡 Say It';
   sayItBtn.setAttribute('aria-label', 'Say It mode: hear each letter, type the word');
 
-  spellBtn.addEventListener('click', () => {
+  listen(disposer, spellBtn, 'click', () => {
     store.dispatch({ type: 'SET_MODE', mode: 'spell' });
   });
 
-  sayItBtn.addEventListener('click', () => {
+  listen(disposer, sayItBtn, 'click', () => {
     store.dispatch({ type: 'SET_MODE', mode: 'say-it' });
   });
 
@@ -54,8 +57,8 @@ export function createModeSelector(opts: ModeSelectorOptions): HTMLElement {
   }
 
   render();
-  store.subscribe(render);
+  disposer.add(store.subscribe(render));
 
   root.append(spellBtn, sayItBtn);
-  return root;
+  return withDestroy(root, disposer.run);
 }

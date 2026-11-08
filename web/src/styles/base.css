@@ -44,10 +44,16 @@ html[data-dyslexia-font='true'] .mode-selector {
   word-spacing: 0.1em;
 }
 
-/* Focus rings — visible, never suppressed */
+/* Focus rings — visible, never suppressed.
+   Two-tone ring: a dark inner ring plus a light outer ring, so at least one
+   of them has >= 3:1 contrast on every surface (WCAG 1.4.11): the cream
+   keycaps, the orange shell, and the dark page background.
+   Contrast: dark #1A0A2E vs keycap #F5E6D0 ~14:1, vs shell #E8650A ~5.6:1;
+             light #FFFFFF vs page #1A0A2E ~17:1, vs shell ~3.3:1. */
 :focus-visible {
-  outline: 3px solid var(--shell-highlight);
-  outline-offset: 2px;
+  outline: 2px solid var(--focus-inner);
+  outline-offset: 0;
+  box-shadow: 0 0 0 5px var(--focus-outer);
 }
 
 button {

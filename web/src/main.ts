@@ -2,28 +2,50 @@
  * main.ts — Composition root for the Spellbound web app.
  *
  * Creates the AudioEngine, wires it into the RoundStore effect handlers,
- * selects the starting word pack (Level 1), and mounts ToyScreen.
+ * and shows one screen at a time through the screen switcher:
+ *   - the toy area: pack picker + "Grown-ups" button + ToyScreen;
+ *   - the parent area: Snap a list (behind the parent gate) and saved lists.
  *
  * Import order: styles first so Vite bundles them into the CSS output.
+ *
+ * Refs: SNAP-1.1, SNAP-6.3, SNAP-6.4, SNAP-6.10; snap-a-list design 4.4.
  */
 
 import './styles/tokens.css';
 import './styles/base.css';
 import './styles/shell.css';
 import './styles/keypad.css';
+import './styles/parent.css';
 
 import { getDefaultEngine } from './audio/engine.js';
 import { createRoundStore } from './store/round.js';
 import { getDefaultSettings } from './store/settings.js';
-import { BUILT_IN_PACKS } from '../../shared/packs/built-in.js';
 import { mountToyScreen } from './screens/ToyScreen.js';
-import { speakWithFallback } from './audio/speech-fallback.js';
+import { mountParentScreen } from './screens/ParentScreen.js';
+import { mountSnapListScreen } from './screens/SnapListScreen.js';
+import { createScreenSwitcher } from './screens/screen-switcher.js';
+import { createPackPicker } from './components/PackPicker.js';
+import { createSafeStorage, defaultStorageBackend } from './lib/safe-storage.js';
+import { createCustomPackStore } from './lib/custom-packs.js';
+import { createApiClient } from './lib/api-client.js';
+import { downscaleToJpeg } from './lib/image-downscale.js';
+import { findPack, listPacks } from './lib/packs.js';
+import { textEl } from './lib/dom-text.js';
 
 // ---------------------------------------------------------------------------
 // Settings store (reducedMotion, quietMode, dyslexiaFont)
 // ---------------------------------------------------------------------------
 
 const settings = getDefaultSettings();
+
+// Apply the flags on <html> for every screen (ToyScreen also does this while mounted).
+function applySettingsToDocument(): void {
+  const s = settings.getState();
+  document.documentElement.dataset['reducedMotion'] = String(s.reducedMotion);
+  document.documentElement.dataset['dyslexiaFont'] = String(s.dyslexiaFont);
+}
+applySettingsToDocument();
+settings.subscribe(applySettingsToDocument);
 
 // ---------------------------------------------------------------------------
 // Audio engine
@@ -51,11 +73,10 @@ const store = createRoundStore({
   },
 
   speakWord: async (word) => {
-    // Try the pre-voiced MP3 first; fall back to Web Speech API when missing.
-    const played = await engine.playWord(word);
-    if (!played) {
-      await speakWithFallback(word);
-    }
+    // Built-in words play their pre-voiced MP3 (speech if it fails);
+    // custom words have no audioUrl and use the browser voice (SNAP-6.10).
+    const target = store.getState().target;
+    await engine.speakEntry(target !== null && target.word === word ? target : { word });
   },
 
   spellLetters: async (word) => {
@@ -77,13 +98,81 @@ const store = createRoundStore({
 });
 
 // ---------------------------------------------------------------------------
-// Select starting pack (Level 1) and mount screen
+// Device storage, custom packs, API client (Snap a list only)
 // ---------------------------------------------------------------------------
 
-const level1 = BUILT_IN_PACKS.find((p) => p.id === 'level-1');
-if (level1 === undefined) {
-  throw new Error('Built-in Level 1 pack not found');
+const storage = createSafeStorage(defaultStorageBackend());
+const customPacks = createCustomPackStore(storage);
+const api = createApiClient({ fetch: (url, init) => fetch(url, init), storage });
+
+// ---------------------------------------------------------------------------
+// Screens
+// ---------------------------------------------------------------------------
+
+const switcher = createScreenSwitcher(document.body);
+let currentPackId = 'level-1';
+
+function showToy(showSplash: boolean): void {
+  switcher.show((el) => {
+    const packs = listPacks(customPacks.list());
+    const pack = findPack(packs, currentPackId);
+    if (pack === undefined) throw new Error('No word packs');
+    currentPackId = pack.id;
+
+    const area = document.createElement('div');
+    area.className = 'toy-area';
+
+    const bar = document.createElement('div');
+    bar.className = 'toy-bar';
+    const picker = createPackPicker({
+      packs,
+      selectedId: pack.id,
+      onChange: (id) => {
+        currentPackId = id;
+        showToy(false);
+      },
+    });
+    const grownUps = document.createElement('button');
+    grownUps.type = 'button';
+    grownUps.className = 'big-btn toy-bar__parent';
+    const icon = textEl('span', 'btn-icon', '🔒');
+    icon.setAttribute('aria-hidden', 'true');
+    grownUps.append(icon, textEl('span', '', 'Grown-ups'));
+    grownUps.addEventListener('click', showParent);
+    bar.append(picker, grownUps);
+
+    const toyMount = document.createElement('div');
+    toyMount.className = 'toy-mount';
+    area.append(bar, toyMount);
+    el.appendChild(area);
+
+    const teardownToy = mountToyScreen(toyMount, store, engine, pack, settings, { showSplash });
+    return () => {
+      teardownToy();
+      area.remove();
+    };
+  });
 }
 
-const body = document.body;
-mountToyScreen(body, store, engine, level1, settings);
+function showParent(): void {
+  switcher.show((el) =>
+    mountParentScreen(el, {
+      packs: customPacks,
+      onBack: () => showToy(false),
+      mountSnap: (container, onExit) =>
+        mountSnapListScreen(container, {
+          api,
+          downscale: (file) => downscaleToJpeg(file),
+          packs: customPacks,
+          reducedMotion: () => settings.getState().reducedMotion,
+          onExit,
+          onPlay: (packId) => {
+            currentPackId = packId;
+            showToy(false);
+          },
+        }),
+    }),
+  );
+}
+
+showToy(true);

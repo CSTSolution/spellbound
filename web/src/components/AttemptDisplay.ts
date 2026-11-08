@@ -9,6 +9,8 @@
  */
 
 import type { RoundStore } from '../store/round.js';
+import { withDestroy } from '../lib/destroyable.js';
+import type { Destroyable } from '../lib/destroyable.js';
 
 export type AttemptDisplayOptions = {
   store: RoundStore;
@@ -19,7 +21,7 @@ export type AttemptDisplayOptions = {
  * Creates the AttemptDisplay element.
  * Returns the root element to mount in the DOM.
  */
-export function createAttemptDisplay(opts: AttemptDisplayOptions): HTMLElement {
+export function createAttemptDisplay(opts: AttemptDisplayOptions): Destroyable {
   const { store, getReducedMotion } = opts;
 
   const root = document.createElement('div');
@@ -70,7 +72,7 @@ export function createAttemptDisplay(opts: AttemptDisplayOptions): HTMLElement {
   }
 
   render();
-  store.subscribe(render);
+  const unsubscribe = store.subscribe(render);
 
-  return root;
+  return withDestroy(root, unsubscribe);
 }

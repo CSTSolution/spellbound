@@ -1,0 +1,131 @@
+/**
+ * ParentScreen.ts — the grown-ups area.
+ *
+ * Holds the "Snap a list" entry (it is not on the toy screen, SNAP-1.1),
+ * the list of saved custom packs with Delete (after a confirmation,
+ * SNAP-6.9), and "Back to the toy". "Snap a list" mounts SnapListScreen in
+ * place; leaving the parent area tears everything down, so the parent gate
+ * resets (SNAP-1.7).
+ *
+ * Pack titles come from storage and are written with setText only (SNAP-7.1).
+ *
+ * Refs: SNAP-1.1, SNAP-1.7, SNAP-6.9; design 4.4.
+ */
+
+import type { CustomPackStore } from '../lib/custom-packs.js';
+import { setText, textEl } from '../lib/dom-text.js';
+
+export type ParentScreenDeps = {
+  packs: CustomPackStore;
+  /** Mount Snap a list into `container`; call `onExit` to come back. Returns a teardown. */
+  mountSnap: (container: HTMLElement, onExit: () => void) => () => void;
+  onBack: () => void;
+  confirm?: (message: string) => boolean;
+};
+
+export const PARENT_MSG = {
+  title: 'Grown-ups area',
+  intro: "Make a word list from your child's school spelling list.",
+  listsTitle: 'Your lists',
+  none: 'No lists yet.',
+  deleteNotSaved: 'Deleted for now, but this device could not save the change.',
+} as const;
+
+export function mountParentScreen(container: HTMLElement, deps: ParentScreenDeps): () => void {
+  const confirmFn = deps.confirm ?? ((m: string) => window.confirm(m));
+
+  const shell = document.createElement('div');
+  shell.className = 'toy-shell parent-panel';
+  const card = document.createElement('div');
+  card.className = 'panel-card';
+  shell.appendChild(card);
+  container.appendChild(shell);
+
+  let snapTeardown: (() => void) | null = null;
+  let unsubPacks: (() => void) | null = null;
+
+  function closeSnap(): void {
+    snapTeardown?.();
+    snapTeardown = null;
+  }
+
+  function showHome(): void {
+    closeSnap();
+    unsubPacks?.();
+
+    const heading = textEl('h1', 'panel-title', PARENT_MSG.title);
+    heading.tabIndex = -1;
+    const intro = textEl('p', 'panel-text', PARENT_MSG.intro);
+
+    const snapBtn = document.createElement('button');
+    snapBtn.type = 'button';
+    snapBtn.className = 'big-btn big-btn--primary';
+    const icon = textEl('span', 'btn-icon', '📷');
+    icon.setAttribute('aria-hidden', 'true');
+    snapBtn.append(icon, textEl('span', '', 'Snap a list'));
+    snapBtn.addEventListener('click', showSnap);
+
+    const listsTitle = textEl('h2', 'panel-subtitle', PARENT_MSG.listsTitle);
+    const list = document.createElement('ul');
+    list.className = 'pack-list';
+    const status = textEl('p', 'status-line', '');
+    status.setAttribute('role', 'status');
+    status.setAttribute('aria-live', 'polite');
+
+    const back = textEl('button', 'big-btn', 'Back to the toy');
+    back.type = 'button';
+    back.addEventListener('click', () => deps.onBack());
+
+    const actions = document.createElement('div');
+    actions.className = 'panel-actions';
+    actions.append(snapBtn, back);
+
+    function renderList(): void {
+      const packs = deps.packs.list();
+      if (packs.length === 0) {
+        list.replaceChildren(textEl('li', 'pack-list__empty', PARENT_MSG.none));
+        return;
+      }
+      list.replaceChildren(
+        ...packs.map((p) => {
+          const li = document.createElement('li');
+          li.className = 'pack-list__row';
+          const name = textEl('span', 'pack-list__name', p.title);
+          const count = textEl('span', 'pack-list__count', p.words.length === 1 ? '1 word' : `${p.words.length} words`);
+          const del = textEl('button', 'big-btn pack-list__delete', 'Delete');
+          del.type = 'button';
+          del.setAttribute('aria-label', `Delete the list ${p.title}`);
+          del.addEventListener('click', () => {
+            if (!confirmFn(`Delete the list "${p.title}"?`)) return;
+            const ok = deps.packs.remove(p.id);
+            setText(status, ok ? '' : PARENT_MSG.deleteNotSaved);
+            heading.focus();
+          });
+          li.append(name, count, del);
+          return li;
+        }),
+      );
+    }
+
+    renderList();
+    unsubPacks = deps.packs.subscribe(renderList);
+
+    card.replaceChildren(heading, intro, actions, listsTitle, list, status);
+    heading.focus();
+  }
+
+  function showSnap(): void {
+    unsubPacks?.();
+    unsubPacks = null;
+    card.replaceChildren();
+    snapTeardown = deps.mountSnap(card, showHome);
+  }
+
+  showHome();
+
+  return () => {
+    closeSnap();
+    unsubPacks?.();
+    shell.remove();
+  };
+}

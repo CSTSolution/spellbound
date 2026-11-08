@@ -5,7 +5,9 @@
  *   -> budget.settle -> validateModelOutput (layer 4) -> `{ words }`
  *
  * Error bodies come from `errorResponse` only. Provider errors are logged as
- * kind and status, never their message (SNAP-12.7). A `refusal` or
+ * kind and status, never their message (SNAP-12.7). A provider 4xx or a
+ * pre-send connection error releases the budget reservation; 5xx, timeouts
+ * and unknown errors keep it as the cost (design 3.7 refund rule). A `refusal` or
  * `max_tokens` reply refunds the device's daily count (SNAP-12.1); every
  * other rejection stays charged, and the spend is always settled.
  *
@@ -14,7 +16,7 @@
 
 import type { Hono } from 'hono';
 import type { AppDeps } from '../app.js';
-import { ProviderError, type ProviderResponse } from '../ai/provider.js';
+import { ProviderError, providerNeverBilled, type ProviderResponse } from '../ai/provider.js';
 import { deviceKey, ipKey, runGate, type GateReject } from '../guards/gate.js';
 import { validateModelOutput } from '../guards/output.js';
 import { buildRequest } from '../guards/scope.js';
@@ -46,7 +48,8 @@ export function registerWordlistRoute(app: Hono, deps: AppDeps): void {
     try {
       // Fail closed: the gate only passes when AI is available, so a missing client is a wiring bug.
       if (deps.client === null) {
-        settle({ input: 0, output: 0 });
+        settled = true;
+        deps.budget.release(ticket);
         logRequest(deps.logger, deps.config, {
           route: ROUTE, status: 503, verdict: 'no_client', now: deps.now(), startedAt, ip, deviceId,
         });
@@ -63,8 +66,15 @@ export function registerWordlistRoute(app: Hono, deps: AppDeps): void {
       try {
         resp = await deps.client.messages.create(request);
       } catch (error) {
-        // No usage: the reservation stays as the cost. Log kind and status only.
-        const costUsd = settle();
+        // Refund rule (design 3.7): release for provider 4xx and pre-send connection
+        // errors; otherwise usage is unknown and the reservation stays as the cost.
+        let costUsd: number;
+        if (providerNeverBilled(error)) {
+          settled = true;
+          costUsd = deps.budget.release(ticket);
+        } else {
+          costUsd = settle();
+        }
         const kind = error instanceof ProviderError ? error.kind : 'unknown';
         const status = error instanceof ProviderError ? error.status : undefined;
         logRequest(deps.logger, deps.config, {

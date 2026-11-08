@@ -1,0 +1,226 @@
+/**
+ * Tests for api-client.ts with a mocked fetch. No network.
+ * Refs: SNAP-3.1 to SNAP-3.4, SNAP-4.1, SNAP-4.3, SNAP-7.2.
+ */
+
+import { describe, expect, it } from 'vitest';
+import * as fc from 'fast-check';
+import { TOKEN_KEY, createApiClient, parseRetryAfter, statusFromHttp, type FetchLike } from './api-client.js';
+import { createSafeStorage, type StorageBackend } from './safe-storage.js';
+import { MSG, uploadErrorMessage } from './snap-messages.js';
+
+const TOKEN_A = 'sb1.AAAAAAAAAAAAAAAAAAAAAA.1900000000.sigA_-';
+const TOKEN_B = 'sb1.BBBBBBBBBBBBBBBBBBBBBB.1900000000.sigB_-';
+
+type Call = { url: string; init: RequestInit };
+
+function json(status: number, body: unknown, headers: Record<string, string> = {}): Response {
+  return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } });
+}
+
+/** A fetch fake that answers /api/device with the next token and /api/wordlist from a queue. */
+function fakeFetch(wordlist: Array<Response | Error>, tokens: string[] = [TOKEN_A, TOKEN_B]): { fetch: FetchLike; calls: Call[] } {
+  const calls: Call[] = [];
+  const fetch: FetchLike = async (url, init) => {
+    calls.push({ url, init });
+    if (url === '/api/device') {
+      const t = tokens.shift();
+      return t === undefined ? json(429, { error: 'rate_limited' }) : json(200, { token: t });
+    }
+    const next = wordlist.shift();
+    if (next === undefined) throw new Error('unexpected call');
+    if (next instanceof Error) throw next;
+    return next;
+  };
+  return { fetch, calls };
+}
+
+const image = new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xe0])], { type: 'image/jpeg' });
+
+function memStorage(): ReturnType<typeof createSafeStorage> {
+  const data = new Map<string, string>();
+  return createSafeStorage({
+    getItem: (k) => data.get(k) ?? null,
+    setItem: (k, v) => {
+      data.set(k, v);
+    },
+    removeItem: (k) => {
+      data.delete(k);
+    },
+  });
+}
+
+describe('uploadList', () => {
+  it('happy path: one multipart part named image, a Bearer header, no other field', async () => {
+    const { fetch, calls } = fakeFetch([json(200, { words: ['cat', 'dog'] })]);
+    const client = createApiClient({ fetch, storage: memStorage() });
+    expect(await client.uploadList(image)).toEqual({ kind: 'words', words: ['cat', 'dog'] });
+
+    expect(calls.map((c) => c.url)).toEqual(['/api/device', '/api/wordlist']);
+    const up = calls[1];
+    expect(up?.init.method).toBe('POST');
+    expect(up?.init.credentials).toBe('omit');
+    const headers = new Headers(up?.init.headers);
+    expect(headers.get('authorization')).toBe(`Bearer ${TOKEN_A}`);
+    expect(headers.has('content-type')).toBe(false);
+    const body = up?.init.body;
+    expect(body).toBeInstanceOf(FormData);
+    const entries = [...(body as FormData).entries()];
+    expect(entries).toHaveLength(1);
+    expect(entries[0]?.[0]).toBe('image');
+    expect(entries[0]?.[1]).toBeInstanceOf(Blob);
+    // The token request carries no body and no token.
+    expect(calls[0]?.init.body).toBeUndefined();
+    expect(new Headers(calls[0]?.init.headers).has('authorization')).toBe(false);
+  });
+
+  it('reuses the stored token without calling /api/device', async () => {
+    const storage = memStorage();
+    storage.write(TOKEN_KEY, TOKEN_B);
+    const { fetch, calls } = fakeFetch([json(200, { words: ['cat'] })]);
+    await createApiClient({ fetch, storage }).uploadList(image);
+    expect(calls.map((c) => c.url)).toEqual(['/api/wordlist']);
+  });
+
+  it('401 then success: discards the token, gets a new one once, retries once', async () => {
+    const storage = memStorage();
+    const { fetch, calls } = fakeFetch([json(401, { error: 'unauthorized' }), json(200, { words: ['cat'] })]);
+    const r = await createApiClient({ fetch, storage }).uploadList(image);
+    expect(r).toEqual({ kind: 'words', words: ['cat'] });
+    expect(calls.map((c) => c.url)).toEqual(['/api/device', '/api/wordlist', '/api/device', '/api/wordlist']);
+    expect(new Headers(calls[3]?.init.headers).get('authorization')).toBe(`Bearer ${TOKEN_B}`);
+    expect(storage.read(TOKEN_KEY)).toBe(TOKEN_B);
+  });
+
+  it('401 twice: stops with unauthorized and does not loop', async () => {
+    const { fetch, calls } = fakeFetch([json(401, {}), json(401, {})]);
+    expect(await createApiClient({ fetch, storage: memStorage() }).uploadList(image)).toEqual({
+      kind: 'error',
+      status: 'unauthorized',
+    });
+    expect(calls.filter((c) => c.url === '/api/wordlist')).toHaveLength(2);
+  });
+
+  it('429 reads an integer Retry-After', async () => {
+    const { fetch } = fakeFetch([json(429, { error: 'rate_limited' }, { 'Retry-After': '120' })]);
+    expect(await createApiClient({ fetch, storage: memStorage() }).uploadList(image)).toEqual({
+      kind: 'error',
+      status: 'rate_limited',
+      retryAfterSec: 120,
+    });
+  });
+
+  it('maps every server code to a fixed status', async () => {
+    const cases: Array<[number, string]> = [
+      [400, 'bad_photo'],
+      [413, 'bad_photo'],
+      [415, 'bad_photo'],
+      [429, 'rate_limited'],
+      [502, 'unreadable'],
+      [503, 'unavailable'],
+      [404, 'server'],
+      [500, 'server'],
+    ];
+    for (const [code, status] of cases) {
+      const { fetch } = fakeFetch([json(code, { error: 'whatever' })]);
+      expect(await createApiClient({ fetch, storage: memStorage() }).uploadList(image)).toEqual({ kind: 'error', status });
+    }
+  });
+
+  it('network failure', async () => {
+    const { fetch } = fakeFetch([new TypeError('Failed to fetch')]);
+    expect(await createApiClient({ fetch, storage: memStorage() }).uploadList(image)).toEqual({ kind: 'error', status: 'network' });
+  });
+
+  it('network failure while getting the token', async () => {
+    const fetch: FetchLike = async () => {
+      throw new TypeError('offline');
+    };
+    expect(await createApiClient({ fetch, storage: memStorage() }).uploadList(image)).toEqual({ kind: 'error', status: 'network' });
+  });
+
+  it('/api/device unavailable or rate limited is reported with the same statuses', async () => {
+    const f503: FetchLike = async () => json(503, { error: 'ai_unavailable' });
+    expect(await createApiClient({ fetch: f503, storage: memStorage() }).uploadList(image)).toEqual({ kind: 'error', status: 'unavailable' });
+    const f429: FetchLike = async () => json(429, {}, { 'Retry-After': '30' });
+    expect(await createApiClient({ fetch: f429, storage: memStorage() }).uploadList(image)).toEqual({
+      kind: 'error',
+      status: 'rate_limited',
+      retryAfterSec: 30,
+    });
+  });
+
+  it('an aborted upload says aborted', async () => {
+    const ctrl = new AbortController();
+    const fetch: FetchLike = async (url, init) => {
+      if (url === '/api/device') return json(200, { token: TOKEN_A });
+      ctrl.abort();
+      expect(init.signal).toBe(ctrl.signal);
+      throw new DOMException('aborted', 'AbortError');
+    };
+    expect(await createApiClient({ fetch, storage: memStorage() }).uploadList(image, ctrl.signal)).toEqual({
+      kind: 'error',
+      status: 'aborted',
+    });
+  });
+
+  it('hostile bodies yield only fixed statuses or clean words', async () => {
+    const hostile: Array<[Response, unknown]> = [
+      [json(502, { error: '<img src=x onerror=alert(1)>' }), { kind: 'error', status: 'unreadable' }],
+      [json(200, { words: ['<script>', 'cat', '</script>', 'DOG', 'shit', 42] }), { kind: 'words', words: ['script', 'cat', 'dog'] }],
+      [json(200, { error: 'x' }), { kind: 'error', status: 'unreadable' }],
+      [new Response('<html>oops</html>', { status: 200 }), { kind: 'error', status: 'unreadable' }],
+      [json(200, { words: 'cat' }), { kind: 'error', status: 'unreadable' }],
+    ];
+    for (const [res, expected] of hostile) {
+      const { fetch } = fakeFetch([res]);
+      const r = await createApiClient({ fetch, storage: memStorage() }).uploadList(image);
+      expect(r).toEqual(expected);
+      expect(JSON.stringify(r)).not.toContain('<');
+    }
+  });
+
+  it('a hostile token from /api/device is refused', async () => {
+    for (const token of ['<img src=x>', 'sb1.a.b.c', `sb1.${'a'.repeat(300)}.1.x`, 42, null]) {
+      const fetch: FetchLike = async () => json(200, { token });
+      expect(await createApiClient({ fetch, storage: memStorage() }).uploadList(image)).toEqual({ kind: 'error', status: 'server' });
+    }
+  });
+
+  it('storage that throws: the token is kept in memory and reused', async () => {
+    const boom = (): never => {
+      throw new DOMException('denied', 'SecurityError');
+    };
+    const backend: StorageBackend = { getItem: boom, setItem: boom, removeItem: boom };
+    const { fetch, calls } = fakeFetch([json(200, { words: ['cat'] }), json(200, { words: ['dog'] })]);
+    const client = createApiClient({ fetch, storage: createSafeStorage(backend) });
+    expect(await client.uploadList(image)).toEqual({ kind: 'words', words: ['cat'] });
+    expect(await client.uploadList(image)).toEqual({ kind: 'words', words: ['dog'] });
+    expect(calls.filter((c) => c.url === '/api/device')).toHaveLength(1);
+  });
+});
+
+describe('helpers', () => {
+  it('parseRetryAfter accepts only integer seconds 1..86400', () => {
+    expect(parseRetryAfter('60')).toBe(60);
+    expect(parseRetryAfter(' 5 ')).toBe(5);
+    for (const v of [null, '', '0', '-1', '1.5', '86401', 'Wed, 21 Oct 2026 07:28:00 GMT', 'abc']) {
+      expect(parseRetryAfter(v)).toBeUndefined();
+    }
+  });
+
+  it('every status maps to one fixed, non-empty message with no markup', () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 100, max: 599 }), fc.option(fc.integer({ min: 1, max: 86_400 }), { nil: undefined }), (code, retry) => {
+        const msg = uploadErrorMessage(statusFromHttp(code), retry);
+        expect(msg.length).toBeGreaterThan(0);
+        expect(msg).not.toMatch(/[<>]/);
+      }),
+    );
+    expect(uploadErrorMessage('rate_limited')).toBe('The ghost needs a rest. Please try again in a few minutes.');
+    expect(uploadErrorMessage('rate_limited', 30)).toBe('The ghost needs a rest. Please try again in 1 minute.');
+    expect(uploadErrorMessage('rate_limited', 300)).toBe('The ghost needs a rest. Please try again in 5 minutes.');
+    expect(uploadErrorMessage('rate_limited', 7200)).toBe('The ghost needs a rest. Please try again in about 2 hours.');
+    expect(uploadErrorMessage('network')).toBe(MSG.network);
+  });
+});

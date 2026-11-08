@@ -14,8 +14,9 @@
  *    subclasses (`RateLimitError`, `BadRequestError`, ...) with a numeric
  *    `status`. `APIConnectionError` (and `APIConnectionTimeoutError`) also
  *    extend `APIError`, with `status` undefined. So the order is:
- *    `RateLimitError`, then `APIConnectionError`, then `APIError` with a
- *    numeric status, then anything else.
+ *    `RateLimitError`, then `APIConnectionTimeoutError`, then
+ *    `APIConnectionError`, then `APIError` with a numeric status, then
+ *    anything else.
  *
  * Errors become a `ProviderError` with a kind and a status only: no message,
  * headers or body ever leave this file (SNAP-12.7).
@@ -23,7 +24,7 @@
  * Refs: SNAP-10.6, SNAP-12.7, SNAP-15.3.
  */
 
-import Anthropic, { APIConnectionError, APIError, RateLimitError } from '@anthropic-ai/sdk';
+import Anthropic, { APIConnectionError, APIConnectionTimeoutError, APIError, RateLimitError } from '@anthropic-ai/sdk';
 import { ProviderError, type AnthropicLike, type ProviderResponse } from './provider.js';
 import type { WordsRequest } from '../guards/scope.js';
 
@@ -36,6 +37,9 @@ const API_BASE_URL = 'https://api.anthropic.com';
 /** Map any thrown value to a ProviderError. Most specific class first. */
 export function toProviderError(error: unknown): ProviderError {
   if (error instanceof RateLimitError) return new ProviderError('rate_limited', error.status);
+  // Timeout before connection: APIConnectionTimeoutError extends APIConnectionError.
+  // A timeout may have reached the model (charged); a plain connection error did not (refunded).
+  if (error instanceof APIConnectionTimeoutError) return new ProviderError('timeout');
   if (error instanceof APIConnectionError) return new ProviderError('connection');
   if (error instanceof APIError && typeof error.status === 'number') return new ProviderError('status', error.status);
   return new ProviderError('unknown');
