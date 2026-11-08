@@ -301,7 +301,7 @@ How Kiro was used while building Spellbound. This feeds the submission write-up,
   - In a browser: the worker installed 141 entries over the real network, with no `/api` entry. A custom word played through `/api/say`. No CSP violation, no console error, no third-party request, no cookie.
 - **Memory:** API about 60 MB of 256 MB, worker about 520 MB of 1 GB.
 - **Open:**
-  - One real photo through the production `/api/wordlist` (needs Son's OK, since it spends the key; the earlier live test was local). This finishes snap-a-list task 39.
   - Install and airplane mode on a real phone (pwa-offline task 23, phone-fit task 10).
   - The update test on the live site (pwa-offline task 24).
   - Lighthouse installability (deployment task 16).
+- **Production photo test (Nov 8, Son's OK, one request):** the clear test list through the live `/api/wordlist` returned all 8 words correctly, in order, without the title or the numbers. 2,107 tokens in, 33 out, $0.00023; 2.8 s in the server, 4.6 s for the whole request from Hanoi. The budget file recorded the spend and no key-shaped text is in the logs. This closes snap-a-list task 39: the hostile photo was run earlier, locally, with the real API. This one is a generated image, so a phone photo of a real school list is still worth trying before the demo.
