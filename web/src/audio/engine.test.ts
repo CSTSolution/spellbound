@@ -178,7 +178,7 @@ const failingFetch = async (url: string): Promise<ArrayBuffer> => {
 // ---------------------------------------------------------------------------
 
 describe('AudioEngine — SFX', () => {
-  const sfxNames: SfxName[] = ['key-click', 'correct', 'miss', 'reveal'];
+  const sfxNames: SfxName[] = ['key-click', 'correct', 'miss', 'reveal', 'found', 'spook'];
 
   for (const name of sfxNames) {
     it(`play('${name}') creates at least one gain node in the AudioContext`, () => {
@@ -473,6 +473,8 @@ const sfxNameArb: fc.Arbitrary<SfxName> = fc.constantFrom(
   'correct',
   'miss',
   'reveal',
+  'found',
+  'spook',
 );
 
 // Lowercase alpha strings only — keeps the generated words simple.

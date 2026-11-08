@@ -15,15 +15,22 @@
  */
 
 import type { RoundStore } from '../store/round.js';
+import type { MysteryStore } from '../store/mystery.js';
+import type { LetterRouter } from '../lib/letter-input.js';
 import type { AudioEngine } from '../audio/engine.js';
 import type { SettingsStore } from '../store/settings.js';
 import { createGhostDisplay } from './GhostDisplay.js';
 import { createAttemptDisplay } from './AttemptDisplay.js';
+import { createMysteryDisplay } from './MysteryDisplay.js';
 import { createReplayButton } from './ReplayButton.js';
 import { createKeypad } from './Keypad.js';
 
 export type ToyShellOptions = {
   store: RoundStore;
+  /** The Mystery round store. */
+  mystery: MysteryStore;
+  /** Sends a letter press to the right game (guess, or click plus LETTER). */
+  router: LetterRouter;
   engine: AudioEngine;
   settings: SettingsStore;
   /** Callback to replay the word/letters — wired by ToyScreen. */
@@ -44,7 +51,7 @@ export type ToyShellHandle = {
  * Returns a handle with the root element and a reveal updater.
  */
 export function createToyShell(opts: ToyShellOptions): ToyShellHandle {
-  const { store, engine, settings, onReplay, getRevealLetters } = opts;
+  const { store, mystery, router, engine, settings, onReplay, getRevealLetters } = opts;
 
   // ── Shell wrapper ──────────────────────────────────────────────────────
   const shell = document.createElement('div');
@@ -120,17 +127,23 @@ export function createToyShell(opts: ToyShellOptions): ToyShellHandle {
     getReducedMotion: () => settings.getState().reducedMotion,
   });
 
+  const mysteryDisplay = createMysteryDisplay({ mystery });
+
   const ghostHandle = createGhostDisplay({
     store,
+    mystery,
+    mysteryEl: mysteryDisplay,
     getReducedMotion: () => settings.getState().reducedMotion,
     getRevealLetters,
     attemptEl: attemptDisplay,
   });
 
-  const replayBtn = createReplayButton({ store, onReplay });
+  const replayBtn = createReplayButton({ store, mystery, onReplay });
 
   const keypad = createKeypad({
     store,
+    mystery,
+    router,
     onAnyPress: () => {
       engine.play('key-click');
     },
@@ -157,8 +170,10 @@ export function createToyShell(opts: ToyShellOptions): ToyShellHandle {
       motionBtn.removeEventListener('click', onMotion);
       dyslexiaBtn.removeEventListener('click', onDyslexia);
       ghostHandle.destroy();
+      mysteryDisplay.destroy();
       attemptDisplay.destroy();
       replayBtn.destroy();
+      keypad.destroy();
     },
   };
 }

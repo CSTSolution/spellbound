@@ -17,6 +17,7 @@ import './styles/base.css';
 import './styles/shell.css';
 import './styles/keypad.css';
 import './styles/parent.css';
+import './styles/mystery.css';
 
 import { getDefaultEngine } from './audio/engine.js';
 import { createRoundStore } from './store/round.js';

@@ -27,15 +27,24 @@
  *
  * At 375 px with 7 columns the gutter reductions give ≈ 47 px per key.
  *
- * The keypad dispatches directly to the round store on each press.
- * The AudioEngine.play('key-click') call is done via the onPress callback
- * so SFX can be suppressed in quiet mode without the key knowing.
+ * Letters go through the letter router: in a Mystery round a press is a
+ * guess (no key click), otherwise it is the click plus the round's LETTER
+ * event. WHILE a Mystery round is active the keys of tried letters show their
+ * state (a mark, a pattern, `aria-disabled`, a name that says the state) and
+ * ⌫ and ↵ are `aria-disabled` and do nothing; they keep their size.
  *
- * Refs: REQ-2.1, REQ-2.3, REQ-2.4, REQ-K2, REQ-K5 (alphabetical layout).
+ * Refs: REQ-2.1, REQ-2.3, REQ-2.4, REQ-K2, REQ-K5 (alphabetical layout),
+ *       MYST-2.3, MYST-2.6, MYST-12.
  */
 
-import { createLetterKey } from './LetterKey.js';
+import { createLetterKey, setLetterKeyState } from './LetterKey.js';
+import type { LetterKeyState } from './LetterKey.js';
 import type { RoundStore } from '../store/round.js';
+import type { MysteryStore } from '../store/mystery.js';
+import type { LetterRouter } from '../lib/letter-input.js';
+import { createDisposer, listen, withDestroy } from '../lib/destroyable.js';
+import type { Destroyable } from '../lib/destroyable.js';
+import { wordLetters } from '../../../shared/logic/mystery.js';
 
 // ── Standard layout — 7 keys per row (viewports ≥ 360 px) ───────────────
 const ROWS = [
@@ -57,18 +66,23 @@ const ROWS_NARROW = [
 
 export type KeypadOptions = {
   store: RoundStore;
-  /** Called on every key press (letter, backspace, or submit) — for SFX. */
+  /** The Mystery round store (key states, ⌫ and ↵ while a Mystery round is active). */
+  mystery: MysteryStore;
+  /** Where a letter press goes (guess, or click plus LETTER). */
+  router: LetterRouter;
+  /** Called on a ⌫ press outside Mystery — for SFX. */
   onAnyPress: () => void;
 };
 
 /**
- * Creates the Keypad element and returns it.
+ * Creates the Keypad element and returns it with a `destroy()`.
  *
  * Selects between the standard 7-column layout (≥ 360 px) and the narrow
  * 6-column layout (< 360 px) using a matchMedia check at mount time.
  */
-export function createKeypad(opts: KeypadOptions): HTMLElement {
-  const { store, onAnyPress } = opts;
+export function createKeypad(opts: KeypadOptions): Destroyable {
+  const { store, mystery, router, onAnyPress } = opts;
+  const disposer = createDisposer();
 
   // Choose layout based on viewport width at mount time.
   // matchMedia is available in all browsers and in happy-dom / jsdom test envs.
@@ -82,9 +96,11 @@ export function createKeypad(opts: KeypadOptions): HTMLElement {
   root.setAttribute('role', 'group');
   root.setAttribute('aria-label', 'Spelling keypad');
 
+  const letterKeys = new Map<string, HTMLButtonElement>();
+  const keyStates = new Map<string, LetterKeyState>();
+
   function handleLetter(letter: string): void {
-    onAnyPress();
-    store.dispatch({ type: 'LETTER', letter });
+    router.letter(letter);
   }
 
   // ── Letter rows ──────────────────────────────────────────────────────
@@ -96,6 +112,7 @@ export function createKeypad(opts: KeypadOptions): HTMLElement {
 
     for (const letter of row) {
       const key = createLetterKey({ letter, onPress: handleLetter });
+      letterKeys.set(letter, key);
       rowEl.appendChild(key);
     }
 
@@ -113,11 +130,12 @@ export function createKeypad(opts: KeypadOptions): HTMLElement {
   backspaceBtn.className = 'key key--wide';
   backspaceBtn.textContent = '⌫';
   backspaceBtn.setAttribute('aria-label', 'Backspace');
-  backspaceBtn.addEventListener('pointerdown', (e) => { if (e.isPrimary) backspaceBtn.classList.add('pressed'); });
-  backspaceBtn.addEventListener('pointerup', () => backspaceBtn.classList.remove('pressed'));
-  backspaceBtn.addEventListener('pointerleave', () => backspaceBtn.classList.remove('pressed'));
-  backspaceBtn.addEventListener('pointercancel', () => backspaceBtn.classList.remove('pressed'));
-  backspaceBtn.addEventListener('click', () => {
+  listen(disposer, backspaceBtn, 'pointerdown', (e) => { if (e.isPrimary) backspaceBtn.classList.add('pressed'); });
+  listen(disposer, backspaceBtn, 'pointerup', () => backspaceBtn.classList.remove('pressed'));
+  listen(disposer, backspaceBtn, 'pointerleave', () => backspaceBtn.classList.remove('pressed'));
+  listen(disposer, backspaceBtn, 'pointercancel', () => backspaceBtn.classList.remove('pressed'));
+  listen(disposer, backspaceBtn, 'click', () => {
+    if (router.isMysteryActive()) return; // MYST-2.3: nothing happens
     onAnyPress();
     store.dispatch({ type: 'BACKSPACE' });
   });
@@ -127,16 +145,43 @@ export function createKeypad(opts: KeypadOptions): HTMLElement {
   submitBtn.className = 'key key--wide';
   submitBtn.textContent = '↵';
   submitBtn.setAttribute('aria-label', 'Submit answer');
-  submitBtn.addEventListener('pointerdown', (e) => { if (e.isPrimary) submitBtn.classList.add('pressed'); });
-  submitBtn.addEventListener('pointerup', () => submitBtn.classList.remove('pressed'));
-  submitBtn.addEventListener('pointerleave', () => submitBtn.classList.remove('pressed'));
-  submitBtn.addEventListener('pointercancel', () => submitBtn.classList.remove('pressed'));
-  submitBtn.addEventListener('click', () => {
+  listen(disposer, submitBtn, 'pointerdown', (e) => { if (e.isPrimary) submitBtn.classList.add('pressed'); });
+  listen(disposer, submitBtn, 'pointerup', () => submitBtn.classList.remove('pressed'));
+  listen(disposer, submitBtn, 'pointerleave', () => submitBtn.classList.remove('pressed'));
+  listen(disposer, submitBtn, 'pointercancel', () => submitBtn.classList.remove('pressed'));
+  listen(disposer, submitBtn, 'click', () => {
+    if (router.isMysteryActive()) return; // MYST-2.3: nothing happens
     store.dispatch({ type: 'SUBMIT' });
   });
 
   bottomRow.append(backspaceBtn, submitBtn);
   root.appendChild(bottomRow);
 
-  return root;
+  // ── Key states from the Mystery store ────────────────────────────────
+  function renderMystery(): void {
+    const m = mystery.getState();
+    const active = m.phase !== 'idle' && m.target !== null;
+    const inWord = active && m.target !== null ? wordLetters(m.target.word) : [];
+
+    for (const [upper, btn] of letterKeys) {
+      const lower = upper.toLowerCase();
+      let next: LetterKeyState = 'new';
+      if (active && m.guessed.includes(lower)) next = inWord.includes(lower) ? 'hit' : 'miss';
+      if (keyStates.get(upper) !== next) {
+        keyStates.set(upper, next);
+        setLetterKeyState(btn, next);
+      }
+    }
+
+    // ⌫ and ↵ do nothing in this mode: say so, and keep their size.
+    for (const btn of [backspaceBtn, submitBtn]) {
+      if (active) btn.setAttribute('aria-disabled', 'true');
+      else btn.removeAttribute('aria-disabled');
+    }
+  }
+
+  renderMystery();
+  disposer.add(mystery.subscribe(renderMystery));
+
+  return withDestroy(root, disposer.run);
 }

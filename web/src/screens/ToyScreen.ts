@@ -16,8 +16,13 @@
  *   Backspace               →  BACKSPACE event
  *   Enter                   →  SUBMIT event
  *   Space                   →  Replay: speaks full word (Spell) or
- *                               letter-by-letter sequence (Say It)
+ *                               letter-by-letter sequence (Say It);
+ *                               Mystery: "Hear it" (whole word, while guessing)
  *   Any key (on splash)     →  Dismiss splash and start first round
+ *
+ * In a Mystery round a letter is a guess; Backspace and Enter do nothing.
+ * The chosen mode is read when a round starts (a change applies at the next
+ * round), and a Mystery round never touches the practice engine.
  *
  * Tab order during active play:
  *   Replay button → Submit key → ModeSelector tabs
@@ -37,6 +42,11 @@ import { createToyShell } from '../components/ToyShell.js';
 import type { ToyShellHandle } from '../components/ToyShell.js';
 import { createModeSelector } from '../components/ModeSelector.js';
 import { speakWithFallback, speakLettersWithFallback, hasSpeechVoice } from '../audio/speech-fallback.js';
+import { createMysteryStore } from '../store/mystery.js';
+import { createMysteryAudio } from '../lib/mystery-audio.js';
+import { createLetterRouter } from '../lib/letter-input.js';
+import { createBag, drawWord } from '../../../shared/logic/word-bag.js';
+import { REVEAL_STEP_MS, hasGuessableLetter } from '../../../shared/logic/mystery.js';
 
 // ---------------------------------------------------------------------------
 // ToyScreen options
@@ -54,6 +64,8 @@ export type ToyScreenOptions = {
 export type ToyScreenMountOptions = {
   /** Show the "press any key" splash first (default true). False when returning from the parent area. */
   showSplash?: boolean;
+  /** Random source for the Mystery word bag (default `Math.random`). Injected in tests. */
+  random?: () => number;
 };
 
 // ---------------------------------------------------------------------------
@@ -74,6 +86,7 @@ export function mountToyScreen(
   mountOptions: ToyScreenMountOptions = {},
 ): () => void {
   const showSplash = mountOptions.showSplash ?? true;
+  const random = mountOptions.random ?? Math.random;
 
   // ── Apply initial settings side-effects ───────────────────────────────
   const initialSettings = settings.getState();
@@ -125,8 +138,42 @@ export function mountToyScreen(
   // ── Last word tracker (avoid repeat) ───────────────────────────────────
   let lastWord: WordEntry | null = null;
 
+  // ── Mystery Word: its own store, voice, word bag and letter router ─────
+  // The bag belongs to this screen: a pack change or a return from the
+  // grown-ups area builds a new screen, and so a new bag (MYST-9.5).
+  const mysteryAudio = createMysteryAudio({
+    engine,
+    isQuiet: () => settings.getState().quietMode,
+    speakFallback: (text) => speakWithFallback(text),
+  });
+  const mystery = createMysteryStore({
+    playSfx: (name) => engine.play(name),
+    speakLetter: mysteryAudio.speakLetter,
+    speakWord: mysteryAudio.speakWord,
+    scheduleTimer: (ms, event, dispatch) => {
+      const id = setTimeout(() => dispatch(event), ms);
+      return () => clearTimeout(id);
+    },
+  });
+  let bag = createBag(pack.words.map((e) => e.word).filter(hasGuessableLetter));
+  const router = createLetterRouter({
+    round: store,
+    mystery,
+    playClick: () => engine.play('key-click'),
+  });
+
   // ── Replay logic ───────────────────────────────────────────────────────
   async function doReplay(): Promise<void> {
+    // Mystery Word: Hear it says the whole word while the round is being
+    // guessed, and costs nothing. After the round it does nothing (MYST-8).
+    const mysteryState = mystery.getState();
+    if (mysteryState.phase !== 'idle') {
+      if (mysteryState.phase === 'guessing' && mysteryState.target !== null) {
+        await mysteryAudio.hearIt(mysteryState.target);
+      }
+      return;
+    }
+
     const state = store.getState();
     const target = state.target;
     if (target === null) return;
@@ -150,6 +197,31 @@ export function mountToyScreen(
 
   // ── Start a new round ──────────────────────────────────────────────────
   function startNextRound(): void {
+    // The chosen mode applies at the start of a round: a change made during a
+    // round waits in `pendingMode` (REQ-9.2), and the round store stays idle
+    // during a Mystery round, so both cases are read here (MYST-11.3).
+    const rs = store.getState();
+    const upcoming = rs.pendingMode ?? rs.mode;
+
+    if (upcoming === 'mystery') {
+      // Commit the choice (the round store is idle, so it applies at once).
+      if (rs.mode !== 'mystery' || rs.pendingMode !== null) {
+        store.dispatch({ type: 'SET_MODE', mode: 'mystery' });
+      }
+      const drawn = drawWord(bag, random);
+      bag = drawn.bag;
+      if (drawn.word === null) return; // no playable word: no round, no throw
+      const entry = pack.words.find((e) => e.word === drawn.word);
+      if (entry === undefined) return;
+      // This branch never calls practice.next or practice.record (MYST-10.1).
+      mystery.dispatch({
+        type: 'START',
+        entry,
+        stepMs: settings.getState().reducedMotion ? 0 : REVEAL_STEP_MS,
+      });
+      return;
+    }
+
     // The practice engine chooses the word (returns, due cards, new words).
     // `null` means an empty list: there is no round to start.
     const word = practice.next(
@@ -162,7 +234,7 @@ export function mountToyScreen(
     lastWord = entry;
     revealLetters = [];
     clearRevealTimers();
-    store.dispatch({ type: 'START', entry, mode: store.getState().mode });
+    store.dispatch({ type: 'START', entry, mode: upcoming });
   }
 
   // ── Subscribe to store for phase transitions ───────────────────────────
@@ -170,20 +242,31 @@ export function mountToyScreen(
 
   function onStoreChange(): void {
     const state = store.getState();
+    // Remember the phase first: starting the next round dispatches to this
+    // store again, and that nested call must see the new phase.
+    const wasPhase = prevPhase;
+    prevPhase = state.phase;
 
-    if (state.phase === 'reveal' && prevPhase !== 'reveal' && state.target !== null) {
+    if (state.phase === 'reveal' && wasPhase !== 'reveal' && state.target !== null) {
       startReveal(state.target.word);
     }
 
-    if (state.phase === 'idle' && prevPhase !== 'idle') {
+    if (state.phase === 'idle' && wasPhase !== 'idle') {
       // Auto-advance to next word
       startNextRound();
     }
-
-    prevPhase = state.phase;
   }
 
   const unsubStore = store.subscribe(onStoreChange);
+
+  // A Mystery round that ends starts the next round, like the round store does.
+  let prevMysteryPhase = mystery.getState().phase;
+  const unsubMystery = mystery.subscribe(() => {
+    const phase = mystery.getState().phase;
+    const wasActive = prevMysteryPhase !== 'idle';
+    prevMysteryPhase = phase;
+    if (wasActive && phase === 'idle') startNextRound();
+  });
 
   // ── Build DOM ──────────────────────────────────────────────────────────
   const screenEl = document.createElement('div');
@@ -191,6 +274,8 @@ export function mountToyScreen(
 
   const shellHandle: ToyShellHandle = createToyShell({
     store,
+    mystery,
+    router,
     engine,
     settings,
     onReplay: () => { void doReplay(); },
@@ -303,6 +388,8 @@ export function mountToyScreen(
 
     if (key === 'Backspace') {
       e.preventDefault();
+      // Mystery Word: Backspace does nothing, no sound (MYST-2.3).
+      if (router.isMysteryActive()) return;
       engine.play('key-click');
       store.dispatch({ type: 'BACKSPACE' });
       return;
@@ -310,14 +397,15 @@ export function mountToyScreen(
 
     if (key === 'Enter') {
       e.preventDefault();
+      if (router.isMysteryActive()) return;
       store.dispatch({ type: 'SUBMIT' });
       return;
     }
 
     if (/^[a-zA-Z]$/.test(key)) {
       e.preventDefault();
-      engine.play('key-click');
-      store.dispatch({ type: 'LETTER', letter: key.toUpperCase() });
+      // A guess in a Mystery round, otherwise the key click plus LETTER.
+      router.letter(key.toUpperCase());
       return;
     }
   }
@@ -357,10 +445,12 @@ export function mountToyScreen(
     splash.removeEventListener('click', handleStart);
     splash.removeEventListener('keydown', handleSplashKey);
     unsubStore();
+    unsubMystery();
     unsubVoiceHint();
     unsubSettings();
     shellHandle.destroy();
     modeSelector.destroy();
+    mystery.destroy();
     clearRevealTimers();
     screenEl.remove();
     splash.remove();

@@ -1,0 +1,181 @@
+/**
+ * mystery.css — Mystery Word: the hidden word on the LCD, the ghost stages,
+ * tried keys, and the three-button mode selector.
+ *
+ * Motion: this file sets no keyframe rules. The ghost changes stage in
+ * steps; with the in-app reduced-motion switch off it may fade its opacity
+ * for at most 150 ms. With reduced motion on (switch or OS setting) it has no
+ * transition at all (base.css also forces transitions off). There is no shake.
+ *
+ * Contrast (computed, WCAG 2.x; the human re-checks with a contrast tool):
+ *   cells   #6EFF6E on #0A0A0A                       ≈ 15.3 : 1
+ *   key label #2A1A0A on #F5E6D0 (plain key)         ≈ 13.7 : 1
+ *   key label #2A1A0A on #FFF3DF (hit key)           ≈ 15.3 : 1
+ *   key label #2A1A0A on #E9D8BF (stripe, miss key)  ≈ 12.0 : 1
+ */
+
+/* ── The Mystery view inside the LCD strip ─────────────────────────────── */
+.mystery {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-sm);
+  width: 100%;
+  min-width: 0;
+}
+
+/* Only the idle moment between rounds hides the whole view; it never lasts
+   for a paint (MYST-18.4). The lines inside never use `hidden`. */
+.mystery[hidden] {
+  display: none;
+}
+
+.mystery p {
+  overflow-wrap: anywhere;
+}
+
+/* Keeps its place in the layout but is not seen, not clicked, not focused and
+   not read (MYST-18.2, MYST-18.5). Used for empty lines and the ended Hear it. */
+.no-show {
+  visibility: hidden;
+}
+
+/* The three lines have a fixed block size, so an empty line, a long message
+   and the end of the round never move the keys (MYST-18). The message and the
+   wrong-letters line (up to 6 letters) may need two rows on a narrow phone, so
+   they reserve two rows there. Line height is 1.2 (.lcd-text). */
+.mystery-message,
+.mystery-wrong,
+.mystery-left {
+  min-height: 1.2em;
+}
+
+@media (max-width: 420px) {
+  .mystery-message,
+  .mystery-wrong {
+    min-height: 2.4em;
+  }
+}
+
+/* Cells wrap onto more rows; never a sideways scroll (MYST-13.6). */
+.mystery-word {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.mystery-cell {
+  font-family: var(--font-lcd);
+  font-size: var(--text-lcd-min);
+  color: var(--lcd-text);
+  letter-spacing: 0;
+  text-transform: uppercase;
+  text-align: center;
+  line-height: 1.2;
+  width: 1.25em;
+  /* One fixed block size, with or without a letter, with any border (MYST-18.3). */
+  box-sizing: border-box;
+  height: 1.5em;
+  border-bottom: 2px solid var(--lcd-text);
+}
+
+/* A character that is not a letter has no underline and is shown from the start. */
+.mystery-cell--fixed {
+  border-bottom: 0;
+  width: 0.75em;
+}
+
+/* A cell shown by the end-of-round reveal: a double underline, so it differs
+   from a found cell by more than colour (MYST-6.4). */
+.mystery-cell--shown {
+  border-bottom: 5px double var(--lcd-text);
+}
+
+/* ── Ghost stages 0 to 6: a little more there at each step ─────────────── */
+.ghost-wrapper.ghost--stage-0 { opacity: 0.2; }
+.ghost-wrapper.ghost--stage-1 { opacity: 0.35; }
+.ghost-wrapper.ghost--stage-2 { opacity: 0.5; }
+.ghost-wrapper.ghost--stage-3 { opacity: 0.65; }
+.ghost-wrapper.ghost--stage-4 { opacity: 0.8; }
+.ghost-wrapper.ghost--stage-5 { opacity: 0.9; }
+.ghost-wrapper.ghost--stage-6 { opacity: 1; }
+
+/* The cheering ghost is fully visible; the stage number does not change. */
+.ghost-wrapper.ghost--cheer { opacity: 1; }
+
+html[data-reduced-motion='false'] .ghost-wrapper {
+  transition: opacity 150ms linear;
+}
+
+html[data-reduced-motion='true'] .ghost-wrapper {
+  transition: none;
+}
+
+/* ── Tried keys (MYST-12) ──────────────────────────────────────────────── */
+.key {
+  position: relative;
+}
+
+.key__mark {
+  position: absolute;
+  top: 2px;
+  right: 4px;
+  font-size: 0.75rem;
+  line-height: 1;
+  color: var(--key-text);
+  pointer-events: none;
+}
+
+/* A letter in the word: a solid, lighter key with a dark inner ring and a check. */
+.key--hit {
+  background: #FFF3DF;
+  box-shadow:
+    inset 0 0 0 2px var(--focus-inner),
+    0 4px 0 var(--key-side);
+}
+
+/* A letter not in the word: a flatter key with faint diagonal stripes and a cross. */
+.key--miss {
+  background: repeating-linear-gradient(
+    45deg,
+    var(--key-face) 0,
+    var(--key-face) 6px,
+    #E9D8BF 6px,
+    #E9D8BF 8px
+  );
+  box-shadow:
+    0 2px 0 var(--key-side),
+    0 0 0 1px rgba(0, 0, 0, 0.2);
+}
+
+/* The key stays clickable (the store ignores a repeat) and focusable. */
+.key[aria-disabled='true'] {
+  cursor: default;
+}
+
+/* ⌫ and ↵ do nothing in this mode: dimmed, but the same size. */
+.key--wide[aria-disabled='true'] {
+  opacity: 0.55;
+}
+
+/* ── Mode selector: three buttons wrap, each at least 44 × 44 px ───────── */
+.mode-selector {
+  flex-wrap: wrap;
+}
+
+.mode-btn {
+  flex: 1 1 auto;
+  min-width: 44px;
+}
+
+@media (max-width: 420px) {
+  .mode-btn {
+    padding-left: var(--space-sm);
+    padding-right: var(--space-sm);
+  }
+}

@@ -54,7 +54,7 @@ The UI must feel like a physical object, not a flat app.
 
 1. **Contrast:** all text on LCD meets WCAG AA (4.5:1 minimum). UI labels on orange shell meet AA. Check with Colour Contrast Analyser before shipping.
 2. **Touch targets:** every interactive element ≥ 44 × 44 px (CSS px). Keys on the on-screen keypad must be ≥ 48 × 48 px.
-3. **Keyboard-only play:** the full Spell and Say It flows must be completeable using only a physical keyboard. Letter keys map directly to keypad keys. `Enter` submits. `Space` replays the word audio. `Backspace` deletes last letter. Tab order must be logical.
+3. **Keyboard-only play:** the full Spell, Say It and Mystery Word flows must be completeable using only a physical keyboard. Letter keys map directly to keypad keys. `Enter` submits (Spell and Say It). `Space` replays the word audio (in Mystery Word it is "Hear it"). `Backspace` deletes last letter (Spell and Say It). In Mystery Word each letter key is one guess, and `Enter` and `Backspace` do nothing. Tab order must be logical.
 4. **Focus indicators:** visible focus ring on every interactive element; do not suppress `outline` without replacing it with an equally visible custom style.
 5. **ARIA:** LCD strip has `role="status"` and `aria-live="polite"` so screen readers announce the current word and feedback. Key buttons have `aria-label` with the letter.
 6. **Dyslexia-friendly font:** toggle in settings; applies to all non-LCD text. Icon: a stylised "Aa".

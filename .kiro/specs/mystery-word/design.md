@@ -264,7 +264,7 @@ export function createMysteryStore(handlers: MysteryHandlers): MysteryStore
 It works like `createRoundStore`: it runs the reducer, notifies subscribers when the state object changed, then runs the effects.
 - `sfx` → `playSfx`.
 - `speakLetter` → `speakLetter(letter)`, result ignored. A key press has no wait on its clip.
-- `speakWord` → `speakWord(entry, isCurrent)` and then (also on failure) `dispatch(AUDIO_DONE)`. `isCurrent` is `() => !destroyed && state.target === entry && state.phase !== 'idle'`.
+- `speakWord` → `speakWord(entry, isCurrent)` and then (also on failure) `dispatch(AUDIO_DONE)`. The store counts the rounds it started (`roundId`, up by one when `START` takes the phase from `idle` to `guessing`). `isCurrent` is `() => !destroyed && round === roundId && state.target === entry && state.phase !== 'idle'`, and the `AUDIO_DONE` is sent only while `round === roundId`, so a voice result from an old round never touches the new one (MYST-7.4). A handler that throws instead of rejecting counts as done.
 - `timer` → `scheduleTimer`; the cancel function is kept in a set and removed when the timer fires.
 - `destroy()`: sets `destroyed`, cancels every timer, clears the listener set. After that `dispatch` does nothing and a late `AUDIO_DONE` is dropped (MYST-15.1).
 
@@ -320,11 +320,13 @@ export function createLetterRouter(deps: {
 
 The mark is positioned in the key's corner and does not change its size. The key text is never replaced.
 
-**`Keypad`** gets `mystery: MysteryStore` and `router` options and returns a `Destroyable`. It keeps a map letter → button. A subscription to the Mystery store sets each key to `hit`, `miss` or `new` from `guessed` and the target (every key `new` when the phase is `idle`). `handleLetter` calls `router.letter(letter)`. While Mystery is active, the ⌫ and ↵ buttons get `aria-disabled="true"` and their handlers return before any sound or dispatch. The layout code (7 or 6 per row) does not change.
+**`Keypad`** gets `mystery: MysteryStore` and `router` options and returns a `Destroyable`. It keeps a map letter → button. A subscription to the Mystery store sets each key to `hit`, `miss` or `new` from `guessed` and the target (every key `new` when the phase is `idle`). `handleLetter` calls `router.letter(letter)`. The `onAnyPress` option stays, for the ⌫ click only. While Mystery is active, the ⌫ and ↵ buttons get `aria-disabled="true"` and their handlers return before any sound or dispatch. The layout code (7 or 6 per row) does not change.
 
 **`ReplayButton`** gets `mystery: MysteryStore`. The label and accessible name follow the active mode:
 - Mystery round active: text `Hear it`, `aria-label` = `Hear the word (Space)`; visible only while `phase === 'guessing'`.
 - Otherwise: `Replay` and `Replay word (Space)`; visible while the round store is `typing` or `listening`, as now.
+
+When a Mystery round has ended (`solved`, `reveal`), Hear it keeps its place: the button gets the class `no-show` (`visibility: hidden`: not seen, not clicked, not focusable, not read) and does **not** get the `hidden` attribute. The class is removed in every other state. Spell and Say It still use `hidden` as before (MYST-18.5, MYST-8.1).
 
 It subscribes to both stores and unsubscribes both in `destroy()`.
 
@@ -334,10 +336,14 @@ It subscribes to both stores and unsubscribes both in `destroy()`.
  .mystery                              (hidden while phase is 'idle')
    p.lcd-text.lcd-text--dim            message                  aria-hidden
    div.mystery-word                    one span.mystery-cell per cell   aria-hidden
-   p.lcd-text.lcd-text--dim            wrongLine                aria-hidden (hidden when '')
-   p.lcd-text.lcd-text--dim            leftLine                 aria-hidden (hidden when '')
+   p.lcd-text.lcd-text--dim            wrongLine                aria-hidden, class `no-show` when ''
+   p.lcd-text.lcd-text--dim            leftLine                 aria-hidden, class `no-show` when ''
    p.visually-hidden                   announcement             (read by the live region)
 ```
+
+**Stable layout (MYST-18).** The keys sit below the LCD, so anything that changes the height of the LCD moves them. While the phase is not `idle`, the three lines are always in the layout and never get `hidden`; an empty line has empty text and the class `no-show` (`visibility: hidden`, defined in `mystery.css`). Their heights are fixed in CSS: each line has `min-height: 1.2em` (one row), and at 420 px and below the message and wrong-letters lines reserve `2.4em` (two rows), because `NO Q. TRY ANOTHER!` and `NOT IN IT: B Q X Z W V` can wrap at 320 px. `span.mystery-cell` has `box-sizing: border-box` and a fixed `height: 1.5em`, so a blank, a found letter, a fixed cell and a shown cell (2 px or 5 px double border) are equally high; the row height only depends on how many rows the cells wrap to. The announcement is `visually-hidden` (absolutely positioned) and takes no space. The only element that still uses `display: none` is the whole `.mystery` while `idle`.
+
+**The idle moment.** `mystery.dispatch` notifies the listeners synchronously. When the round ends, the reducer returns the idle state, `MysteryDisplay` hides `.mystery`, and in the same call stack the `ToyScreen` subscription runs `startNextRound()`, which dispatches `START` and shows the view again. No task boundary, no promise and no timer lies between the two, so the browser never paints the idle layout, and no code change was needed for this. If the next mode is Spell or Say It, or the bag is empty, the layout changes anyway, which MYST-18.1 allows. This is read from the code (`web/src/store/mystery.ts` `dispatch`, and the subscription in `ToyScreen.ts`); happy-dom cannot show a paint, so it has no test, and the human checks the key position in the browser (task 28).
 
 `span.mystery-cell` classes: `mystery-cell--blank` (an underline, empty), `--found`, `--fixed`, `--shown` (underlined letter, so a revealed cell differs by more than colour).
 
@@ -348,10 +354,10 @@ It subscribes to both stores and unsubscribes both in `destroy()`.
 ### 4.5 `ToyScreen` wiring
 
 New in `mountToyScreen`:
-- `mountOptions.random` (default `Math.random`, as the particles already use) and the Mystery store, built with `createMysteryAudio` and `setTimeout`-based `scheduleTimer`.
+- `mountOptions.random` (default `Math.random`, as the particles already use) and the Mystery store, built with `createMysteryAudio` (its `isQuiet` reads the settings store, not the engine) and `setTimeout`-based `scheduleTimer`.
 - `bag = createBag(pack.words.filter(e => hasGuessableLetter(e.word)).map(e => e.word))`.
 - `router = createLetterRouter({ round: store, mystery, playClick: () => engine.play('key-click') })`.
-- `unsubMystery = mystery.subscribe(...)`: WHEN the phase goes from not `idle` to `idle`, `startNextRound()`.
+- `unsubMystery = mystery.subscribe(...)`: WHEN the phase goes from not `idle` to `idle`, `startNextRound()`. The previous phase is stored before `startNextRound()` runs.
 
 `startNextRound()`:
 
@@ -359,7 +365,8 @@ New in `mountToyScreen`:
 rs = store.getState()
 upcoming = rs.pendingMode ?? rs.mode
 if upcoming === 'mystery':
-    store.dispatch(SET_MODE 'mystery')        // idle: applies at once, clears pendingMode
+    if rs.mode !== 'mystery' or rs.pendingMode !== null:
+        store.dispatch(SET_MODE 'mystery')    // idle: applies at once, clears pendingMode
     r = drawWord(bag, random); bag = r.bag
     if r.word === null: return                // empty bag: no round, no throw
     entry = pack.words.find(first entry with that exact word)   // always found
@@ -367,6 +374,8 @@ if upcoming === 'mystery':
     return
 ... existing code, with `mode: upcoming` in START
 ```
+
+`onStoreChange` (the round store's listener) now stores `prevPhase` before it calls `startNextRound()`. Found by task 20: `SET_MODE` is dispatched to the same store from inside that listener, and with the old order the nested call still saw the old phase, started a second round and drew a second word from the bag.
 
 The Mystery branch does not call `practice.next` or `practice.record`. `practice.loadPack` in `handleStart` stays: it only reads (MYST-10.1).
 
@@ -392,7 +401,7 @@ New `web/src/styles/mystery.css`:
 - Ghost stages: `.ghost-wrapper.ghost--stage-0` to `-6` set `opacity` to 0.2, 0.35, 0.5, 0.65, 0.8, 0.9, 1. `.ghost--cheer { opacity: 1 }`. `transition: opacity 150ms` only when `html[data-reduced-motion='false']`; reduced motion has none (MYST-14.1, 14.2).
 - `.key--hit`, `.key--miss`, `.key__mark`: `--hit` gets an inset ring in the dark purple and a solid look; `--miss` gets a faint diagonal stripe background (low-contrast stripes, so the label keeps 4.5:1) and a flatter look; `.key__mark { position: absolute; top: 2px; right: 4px; font-size: 0.75rem; pointer-events: none }`. `.key { position: relative }` is added if it is not set. The key text keeps its colour and full opacity (MYST-12.5). `.key[aria-disabled='true']` does not use `pointer-events: none` (the click must reach the handler, which ignores it).
 - `.lcd-strip[data-view='mystery'] .lcd-attempt { display: none }` is not needed because `GhostDisplay` hides it; the rule is only a safety net.
-- `.visually-hidden` lives in `parent.css` today. Task 18 checks that it is loaded on the toy screen and moves it to `base.css` if not.
+- `.visually-hidden` is defined in `parent.css`. Task 18 found that `main.ts` imports `parent.css` for every screen, so the class already reaches the toy screen; nothing is moved.
 
 The dyslexia rule in `base.css` already covers `.replay-btn` and `.mode-selector`; the `.key` and `.lcd-text` exceptions are the LCD and keys (steering: LCD text keeps its font) (MYST-14.3).
 

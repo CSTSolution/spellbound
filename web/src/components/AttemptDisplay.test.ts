@@ -9,6 +9,8 @@ import type { EffectHandlers } from '../store/round.js';
 import { createToyShell } from './ToyShell.js';
 import { createSettingsStore } from '../store/settings.js';
 import type { AudioEngine } from '../audio/engine.js';
+import { createMysteryStore } from '../store/mystery.js';
+import { createLetterRouter } from '../lib/letter-input.js';
 
 function makeHandlers(): EffectHandlers {
   return {
@@ -147,9 +149,18 @@ describe('AttemptDisplay placement regression (Bug 2 — contrast)', () => {
     const store = createRoundStore(makeHandlers());
     const engine = makeEngine();
     const settings = createSettingsStore(null, null);
+    const mystery = createMysteryStore({
+      playSfx: () => undefined,
+      speakLetter: () => Promise.resolve(),
+      speakWord: () => Promise.resolve(),
+      scheduleTimer: () => () => undefined,
+    });
+    const router = createLetterRouter({ round: store, mystery, playClick: () => undefined });
 
     const shellHandle = createToyShell({
       store,
+      mystery,
+      router,
       engine,
       settings,
       onReplay: vi.fn(),

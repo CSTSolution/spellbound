@@ -68,6 +68,13 @@ export type SrsCard = {
   lastSeenAt?: number;
 };
 
+/**
+ * The game modes the child can choose.
+ * Spell and Say It run in the round reducer; Mystery runs in its own reducer
+ * (`shared/logic/mystery.ts`) and the round store only remembers the choice.
+ */
+export type GameMode = 'spell' | 'say-it' | 'mystery';
+
 /** The state of a single round (one word attempt). Managed by the frontend store. */
 export type RoundState = {
   /**
@@ -96,11 +103,15 @@ export type RoundState = {
   attempt: string;
   /** Number of wrong submissions this round. Range: 0 | 1 | 2. */
   misses: 0 | 1 | 2;
-  /** Active game mode for the current round. */
-  mode: 'spell' | 'say-it';
+  /**
+   * The chosen game mode. A round in this store only ever runs 'spell' or
+   * 'say-it'; 'mystery' is the choice the toy screen reads at the next round.
+   */
+  mode: GameMode;
   /**
    * Mode queued by SET_MODE while a round is in progress.
-   * Applied at the next START. null means no pending change (REQ-9.2).
+   * Applied at the next START ('mystery' is read by the toy screen instead).
+   * null means no pending change (REQ-9.2).
    */
-  pendingMode: 'spell' | 'say-it' | null;
+  pendingMode: GameMode | null;
 };

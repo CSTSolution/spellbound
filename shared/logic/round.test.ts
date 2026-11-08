@@ -630,3 +630,97 @@ describe('P7: SUBMIT on empty attempt returns same state and no effects', () => 
     );
   });
 });
+
+// ---------------------------------------------------------------------------
+// Mystery in the mode type (mystery-word task 3, MYST-11.3, MYST-11.4)
+// ---------------------------------------------------------------------------
+
+describe('SET_MODE with mystery', () => {
+  it('applies at once in idle and clears pendingMode', () => {
+    const queued: RoundState = { ...INITIAL_ROUND_STATE, pendingMode: 'say-it' };
+    const { state } = roundReducer(queued, { type: 'SET_MODE', mode: 'mystery' });
+    expect(state.mode).toBe('mystery');
+    expect(state.pendingMode).toBeNull();
+  });
+
+  it('queues mid-round and leaves the current mode alone', () => {
+    const typing = toTyping(entry, 'spell');
+    const { state } = roundReducer(typing, { type: 'SET_MODE', mode: 'mystery' });
+    expect(state.mode).toBe('spell');
+    expect(state.pendingMode).toBe('mystery');
+  });
+
+  it('START with pendingMode mystery starts with event.mode and never gives mystery', () => {
+    const typing = toTyping(entry, 'spell');
+    const { state: queued } = roundReducer(typing, { type: 'SET_MODE', mode: 'mystery' });
+    const { state, effects } = roundReducer(queued, { type: 'START', entry, mode: 'say-it' });
+    expect(state.mode).toBe('say-it');
+    expect(state.pendingMode).toBeNull();
+    expect(state.phase).toBe('listening');
+    expect(effects).toContainEqual({ type: 'spellLetters', word: 'cat' });
+  });
+
+  it('START from a chosen mystery mode still uses event.mode', () => {
+    const chosen: RoundState = { ...INITIAL_ROUND_STATE, mode: 'mystery' };
+    const { state } = roundReducer(chosen, { type: 'START', entry, mode: 'spell' });
+    expect(state.mode).toBe('spell');
+  });
+});
+
+describe('P17: round store switching with three modes', () => {
+  const arbMode = fc.constantFrom<'spell' | 'say-it' | 'mystery'>('spell', 'say-it', 'mystery');
+  const arbStartMode = fc.constantFrom<'spell' | 'say-it'>('spell', 'say-it');
+
+  const arbEvent: fc.Arbitrary<RoundEvent> = fc.oneof(
+    arbStartMode.map((mode): RoundEvent => ({ type: 'START', entry, mode })),
+    arbMode.map((mode): RoundEvent => ({ type: 'SET_MODE', mode })),
+    fc.constant<RoundEvent>({ type: 'AUDIO_DONE' }),
+    arbLetter.map((l): RoundEvent => ({ type: 'LETTER', letter: l })),
+    fc.constant<RoundEvent>({ type: 'BACKSPACE' }),
+    fc.constant<RoundEvent>({ type: 'SUBMIT' }),
+    fc.constant<RoundEvent>({ type: 'FEEDBACK_DONE' }),
+    fc.constant<RoundEvent>({ type: 'REVEAL_DONE' }),
+  );
+
+  it('mode changes only from idle; START never gives mystery; matches a plain model', () => {
+    fc.assert(
+      fc.property(fc.array(arbEvent, { maxLength: 60 }), (events) => {
+        let state = INITIAL_ROUND_STATE;
+        // The old reducer's mode rules, written out as a model.
+        let modelMode: 'spell' | 'say-it' | 'mystery' = 'spell';
+        let modelPending: 'spell' | 'say-it' | 'mystery' | null = null;
+
+        for (const ev of events) {
+          const before = state;
+          state = roundReducer(state, ev).state;
+
+          if (ev.type === 'SET_MODE') {
+            if (before.phase === 'idle') {
+              modelMode = ev.mode;
+              modelPending = null;
+            } else {
+              modelPending = ev.mode;
+              expect(state.mode).toBe(before.mode);
+              expect(state.pendingMode).toBe(ev.mode);
+            }
+          } else if (ev.type === 'START') {
+            const queued = modelPending === 'mystery' ? null : modelPending;
+            modelMode = queued ?? ev.mode;
+            modelPending = null;
+            expect(state.mode).not.toBe('mystery');
+          }
+
+          if (ev.type === 'SET_MODE' && state.mode !== before.mode) {
+            expect(before.phase).toBe('idle');
+          }
+          if (ev.type !== 'SET_MODE' && ev.type !== 'START') {
+            expect(state.mode).toBe(before.mode);
+          }
+          expect(state.mode).toBe(modelMode);
+          expect(state.pendingMode).toBe(modelPending);
+        }
+      }),
+      { numRuns: 300 },
+    );
+  });
+});

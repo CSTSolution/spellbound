@@ -9,7 +9,7 @@
  *       REQ-4.1, REQ-4.5, REQ-7.1, REQ-8.1, REQ-9.2.
  */
 
-import type { WordEntry, RoundState } from '../types/index.js';
+import type { WordEntry, RoundState, GameMode } from '../types/index.js';
 import { grade } from './grading.js';
 
 // ---------------------------------------------------------------------------
@@ -24,7 +24,7 @@ export type RoundEvent =
   | { type: 'SUBMIT' }
   | { type: 'FEEDBACK_DONE' }
   | { type: 'REVEAL_DONE' }
-  | { type: 'SET_MODE'; mode: 'spell' | 'say-it' };
+  | { type: 'SET_MODE'; mode: GameMode };
 
 // ---------------------------------------------------------------------------
 // Effect types (plain data — no side effects)
@@ -67,8 +67,10 @@ export function roundReducer(
   switch (event.type) {
     // -----------------------------------------------------------------------
     case 'START': {
-      // Apply pending mode if one was queued mid-round.
-      const activeMode = state.pendingMode ?? event.mode;
+      // Apply pending mode if one was queued mid-round. A queued 'mystery' is
+      // read by the toy screen, not here: this reducer never runs that game.
+      const queued = state.pendingMode === 'mystery' ? null : state.pendingMode;
+      const activeMode = queued ?? event.mode;
       const newState: RoundState = {
         phase: 'listening',
         target: event.entry,

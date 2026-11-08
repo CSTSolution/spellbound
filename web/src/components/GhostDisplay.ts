@@ -18,12 +18,15 @@
 
 import type { RoundState } from '../../../shared/types/index.js';
 import type { RoundStore } from '../store/round.js';
+import type { MysteryStore } from '../store/mystery.js';
+import { viewOf } from '../../../shared/logic/mystery-text.js';
+import type { GhostMood } from '../../../shared/logic/mystery-text.js';
 
 // ---------------------------------------------------------------------------
 // Ghost expression SVG paths (kept inline — no binary assets)
 // ---------------------------------------------------------------------------
 
-type GhostExpression = 'idle' | 'listening' | 'cheer' | 'oops' | 'reveal';
+type GhostExpression = 'idle' | 'listening' | 'cheer' | 'oops' | 'reveal' | 'boo';
 
 /**
  * Returns an inline SVG string for the ghost at the given expression.
@@ -68,6 +71,12 @@ function ghostSvg(expression: GhostExpression): string {
       <!-- Closed / sleepy eyes -->
       <path d="M36 35 Q41 38 46 35" stroke="#1A0A2E" stroke-width="2.5" fill="none" stroke-linecap="round" />
       <path d="M54 35 Q59 38 64 35" stroke="#1A0A2E" stroke-width="2.5" fill="none" stroke-linecap="round" />`,
+    boo: `
+      <!-- Wide friendly eyes with pupils and glints (never dark holes) -->
+      <circle cx="41" cy="33" r="7" fill="#1A0A2E" />
+      <circle cx="59" cy="33" r="7" fill="#1A0A2E" />
+      <circle cx="43" cy="30" r="2.5" fill="white" />
+      <circle cx="61" cy="30" r="2.5" fill="white" />`,
   };
 
   // Mouth varies per expression
@@ -89,6 +98,14 @@ function ghostSvg(expression: GhostExpression): string {
       <!-- Tiny gentle smile -->
       <path d="M45 50 Q50 54 55 50" stroke="#1A0A2E" stroke-width="2" fill="none" stroke-linecap="round" />
       <!-- Stars around ghost for magical reveal -->
+      <text x="18" y="22" font-size="10" fill="#FFD700" opacity="0.8">✦</text>
+      <text x="75" y="30" font-size="8"  fill="#FFD700" opacity="0.7">✦</text>
+      <text x="70" y="14" font-size="6"  fill="#FFD700" opacity="0.6">✦</text>`,
+    boo: `
+      <!-- Round open mouth: a happy "boo!", with rosy cheeks and stars -->
+      <ellipse cx="50" cy="51" rx="5" ry="4.5" fill="#1A0A2E" />
+      <circle cx="35" cy="45" r="4" fill="rgba(255,150,120,0.35)" />
+      <circle cx="65" cy="45" r="4" fill="rgba(255,150,120,0.35)" />
       <text x="18" y="22" font-size="10" fill="#FFD700" opacity="0.8">✦</text>
       <text x="75" y="30" font-size="8"  fill="#FFD700" opacity="0.7">✦</text>
       <text x="70" y="14" font-size="6"  fill="#FFD700" opacity="0.6">✦</text>`,
@@ -137,6 +154,10 @@ function phaseExpression(state: RoundState): GhostExpression {
 
 export type GhostDisplayOptions = {
   store: RoundStore;
+  /** The Mystery round store: when a Mystery round is active the LCD shows that round. */
+  mystery: MysteryStore;
+  /** The Mystery display element, mounted inside the LCD strip. */
+  mysteryEl: HTMLElement;
   /** Whether reduced-motion mode is active. */
   getReducedMotion: () => boolean;
   /**
@@ -161,16 +182,28 @@ export type GhostDisplayHandle = {
    * to force a DOM re-render outside the normal store-subscription cycle.
    */
   triggerRevealUpdate: () => void;
-  /** Remove the store subscription. Safe to call more than once. */
+  /** Remove the store subscriptions. Safe to call more than once. */
   destroy: () => void;
 };
 
+/** Which ghost face a Mystery mood uses (sleepy and curious reuse existing faces). */
+function moodExpression(mood: GhostMood): GhostExpression {
+  switch (mood) {
+    case 'sleepy': return 'idle';
+    case 'curious': return 'listening';
+    case 'boo': return 'boo';
+    case 'cheer': return 'cheer';
+  }
+}
+
+const STAGE_CLASSES = [0, 1, 2, 3, 4, 5, 6].map((n) => `ghost--stage-${n.toString()}`);
+
 /**
- * Creates the GhostDisplay element and subscribes to the store.
+ * Creates the GhostDisplay element and subscribes to both stores.
  * Returns a handle with the root element and a `triggerRevealUpdate` method.
  */
 export function createGhostDisplay(opts: GhostDisplayOptions): GhostDisplayHandle {
-  const { store, getReducedMotion, getRevealLetters, attemptEl } = opts;
+  const { store, mystery, mysteryEl, getReducedMotion, getRevealLetters, attemptEl } = opts;
 
   // ── Root: the LCD strip ────────────────────────────────────────────────
   const root = document.createElement('div');
@@ -200,21 +233,54 @@ export function createGhostDisplay(opts: GhostDisplayOptions): GhostDisplayHandl
   if (attemptEl !== undefined) {
     root.appendChild(attemptEl);
   }
+  root.appendChild(mysteryEl);
 
-  // ── Render helper ──────────────────────────────────────────────────────
+  // ── Render helpers ─────────────────────────────────────────────────────
   let prevPhase = '';
+  let prevMysteryPhase = 'idle';
 
-  function render(): void {
+  /** The Mystery view: the ghost shows the stage, the Mystery display shows the round. */
+  function renderMystery(): void {
+    const state = mystery.getState();
+    const view = viewOf(state);
+    const reducedMotion = getReducedMotion();
+
+    root.dataset['view'] = 'mystery';
+    msgEl.style.display = 'none';
+    revealEl.textContent = '';
+    revealEl.style.display = 'none';
+    if (attemptEl !== undefined) attemptEl.style.display = 'none';
+
+    ghostWrapper.innerHTML = ghostSvg(moodExpression(view.ghostMood));
+
+    const keepBounce = state.phase === 'solved' && prevMysteryPhase === 'solved' && !reducedMotion
+      && ghostWrapper.classList.contains('ghost--bounce');
+    ghostWrapper.classList.remove('ghost--bounce', 'ghost--wobble', 'ghost--cheer', ...STAGE_CLASSES);
+    ghostWrapper.classList.add(`ghost--stage-${view.ghostStage.toString()}`);
+    if (state.phase === 'solved') {
+      ghostWrapper.classList.add('ghost--cheer');
+      if (!reducedMotion && (prevMysteryPhase !== 'solved' || keepBounce)) {
+        ghostWrapper.classList.add('ghost--bounce');
+      }
+    }
+    prevMysteryPhase = state.phase;
+  }
+
+  function renderRound(): void {
     const state = store.getState();
     const expression = phaseExpression(state);
     const message = phaseMessage(state);
     const reducedMotion = getReducedMotion();
 
+    root.dataset['view'] = 'round';
+    msgEl.style.display = '';
+    if (attemptEl !== undefined) attemptEl.style.display = '';
+
     // Update ghost SVG
     ghostWrapper.innerHTML = ghostSvg(expression);
 
     // Animate ghost
-    ghostWrapper.classList.remove('ghost--bounce', 'ghost--wobble');
+    ghostWrapper.classList.remove('ghost--bounce', 'ghost--wobble', 'ghost--cheer', ...STAGE_CLASSES);
     if (!reducedMotion) {
       if (state.phase === 'feedback-correct' && prevPhase !== 'feedback-correct') {
         ghostWrapper.classList.add('ghost--bounce');
@@ -223,6 +289,7 @@ export function createGhostDisplay(opts: GhostDisplayOptions): GhostDisplayHandl
       }
     }
     prevPhase = state.phase;
+    prevMysteryPhase = 'idle';
 
     // Update message
     msgEl.textContent = message;
@@ -242,8 +309,14 @@ export function createGhostDisplay(opts: GhostDisplayOptions): GhostDisplayHandl
     }
   }
 
+  function render(): void {
+    if (mystery.getState().phase !== 'idle') renderMystery();
+    else renderRound();
+  }
+
   render();
   const unsubscribe = store.subscribe(render);
+  const unsubscribeMystery = mystery.subscribe(render);
 
   let destroyed = false;
   return {
@@ -255,6 +328,7 @@ export function createGhostDisplay(opts: GhostDisplayOptions): GhostDisplayHandl
       if (destroyed) return;
       destroyed = true;
       unsubscribe();
+      unsubscribeMystery();
     },
   };
 }

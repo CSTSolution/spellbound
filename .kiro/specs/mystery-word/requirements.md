@@ -184,6 +184,20 @@ Related: `docs/BRIEF.md` item 4; `.kiro/steering/product.md` (v1 scope 5, tone, 
 
 **MYST-13.7** Colour SHALL never be the only sign of a hit, a miss or the result (steering accessibility rule 9): each has text, and each guess has a sound (or, in quiet mode, the text and the mark).
 
+## MYST-18 The keys do not move
+
+Found by playing the mode by hand (task 22): the top of the keypad moved by 28 px after the first miss, by about 107 px when the round ended, and by about 77 px at the next word. A child who taps quickly hits a different key.
+
+**MYST-18.1** FROM the moment a Mystery word starts UNTIL the next word starts, THE keys SHALL NOT move: the top of the keypad SHALL stay at the same position through every state of that word: start, first miss, found letters, solved, reveal, and the hold before the next word. It MAY differ between two words whose cells wrap to a different number of rows, and when the mode changes.
+
+**MYST-18.2** WHILE a Mystery round is active (any phase except idle), THE wrong-letters line and the tries-left line SHALL keep their place in the layout, with their text empty or not shown with `visibility: hidden`. They SHALL NOT use the `hidden` attribute or `display: none`. Their screen-reader behaviour SHALL NOT change: they stay `aria-hidden="true"` and the announcement is the only text read.
+
+**MYST-18.3** THE message line SHALL keep its height between all states, and a cell SHALL have the same height with or without a letter and in every kind (blank, found, fixed, shown). Where a long message or a full wrong-letters line can need a second row on a narrow screen, THE line SHALL reserve that row in every state. The cells SHALL still wrap for a word of 20 letters at 320 px, with no sideways scroll (MYST-13.6).
+
+**MYST-18.4** THE time between two Mystery rounds, when the Mystery view is hidden (idle), SHALL NOT be painted: the next word SHALL start in the same task as the end of the round.
+
+**MYST-18.5** WHEN a Mystery round has ended, THE Hear it button SHALL keep its place in the layout. It SHALL NOT be seen, clicked, focused or read (`visibility: hidden`), and it SHALL NOT use the `hidden` attribute or `display: none`. (MYST-8.1 still holds.) The Replay button in Spell and Say It SHALL NOT change.
+
 ## MYST-14 Motion and fonts
 
 **MYST-14.1** WHERE reduced motion is on, THE ghost SHALL change in steps with no animation (no fade, no bounce, no shake), and THE reveal SHALL be instant (MYST-6.3).
@@ -222,4 +236,4 @@ Related: `docs/BRIEF.md` item 4; `.kiro/steering/product.md` (v1 scope 5, tone, 
 
 **MYST-17.2** Spell and Say It are unchanged. In particular, their handling of quiet mode is unchanged. (The steering says the word is not played by itself in quiet mode; the existing Spell and Say It code plays it. Mystery follows the steering, MYST-8.4. Bringing the other modes in line is a separate bugfix.)
 
-**MYST-17.3** `.kiro/steering/design.md` accessibility rule 3 names the "Spell and Say It flows". It is not edited here; Mystery meets the same rule (MYST-2.1, MYST-8.2) and the human may add the mode to that line.
+**MYST-17.3** `.kiro/steering/design.md` accessibility rule 3 names the Spell, Say It and Mystery Word flows (updated together with this spec, at the request of the human). Mystery meets the same rule (MYST-2.1, MYST-8.2): each letter key is one guess, Space is Hear it, and Backspace and Enter do nothing (MYST-2.3).

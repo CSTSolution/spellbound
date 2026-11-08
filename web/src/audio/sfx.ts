@@ -120,11 +120,47 @@ export function sfxReveal(ctx: MinimalAudioContext): void {
 }
 
 // ---------------------------------------------------------------------------
+// Mystery Word sounds (gentle: low gain, no noise, no low rumble)
+// ---------------------------------------------------------------------------
+
+/**
+ * found — one soft triangle note, E5 (659 Hz), 90 ms.
+ * A letter that is in the hidden word.
+ */
+export function sfxFound(ctx: MinimalAudioContext): void {
+  scheduleNote(ctx, 'triangle', 659.25, ctx.currentTime, 0.09, 0.25);
+}
+
+/**
+ * spook — a soft sine glide 330 → 247 Hz (about E4 → B3) over 350 ms.
+ * Gentle and a little silly: the ghost appears a bit more. Not scary.
+ */
+export function sfxSpook(ctx: MinimalAudioContext): void {
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  const t0 = ctx.currentTime;
+  const duration = 0.35;
+
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(330, t0);
+  osc.frequency.exponentialRampToValueAtTime(247, t0 + duration);
+
+  gain.gain.setValueAtTime(0, t0);
+  gain.gain.linearRampToValueAtTime(0.25, t0 + 0.03);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t0 + duration);
+
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+  osc.start(t0);
+  osc.stop(t0 + duration + 0.02);
+}
+
+// ---------------------------------------------------------------------------
 // Dispatch map
 // ---------------------------------------------------------------------------
 
 /** Valid SFX names accepted by AudioEngine.play(). */
-export type SfxName = 'key-click' | 'correct' | 'miss' | 'reveal';
+export type SfxName = 'key-click' | 'correct' | 'miss' | 'reveal' | 'found' | 'spook';
 
 /** Map of SFX name → recipe function. */
 export const SFX_RECIPES: Readonly<Record<SfxName, (ctx: MinimalAudioContext) => void>> = {
@@ -132,4 +168,6 @@ export const SFX_RECIPES: Readonly<Record<SfxName, (ctx: MinimalAudioContext) =>
   correct: sfxCorrect,
   miss: sfxMiss,
   reveal: sfxReveal,
+  found: sfxFound,
+  spook: sfxSpook,
 };
