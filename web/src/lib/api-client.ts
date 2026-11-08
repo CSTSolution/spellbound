@@ -1,27 +1,36 @@
 /**
- * api-client.ts — the only code that calls /api/device and /api/wordlist.
+ * api-client.ts — the only code that calls /api/device, /api/wordlist and /api/say.
  *
  * - `getToken()` reads the device token from storage first, then calls
  *   `POST /api/device` once. The token is kept in memory too, so the app
  *   still works when storage is blocked (SNAP-3.2).
  * - `uploadList(blob, signal)` sends exactly one multipart part named
  *   `image` with a Bearer token, retrying once after a 401 with a fresh
- *   token (SNAP-3.4, SNAP-4.1).
+ *   token (SNAP-3.4, SNAP-4.1). `/api/wordlist` is called only from the
+ *   Snap a list flow and only with an image.
+ * - `fetchSay(word, signal)` asks `/api/say` for the voice of one custom
+ *   word (only a say word; anything else makes no request). It accepts the
+ *   answer only if it is 200, `audio/mpeg`, at most 200 KB and passes the
+ *   MP3 check; the audio engine uses it, with a 401 retry like `uploadList`
+ *   (VOICE-9.1, VOICE-9.9).
  * - Results are typed and built from the HTTP status only. Server body text
  *   is never copied into a result (SNAP-4.3, SNAP-7.2). Words are cleaned
  *   again with `finaliseWords`, because the client does not trust the
  *   server either.
  *
- * The token is sent only to /api/wordlist and never shown (SNAP-3.3).
- * `uploadList` has a 45 s deadline from its start (token request included);
- * passing it gives the `timeout` status, distinct from the parent's Cancel
- * (`aborted`). The downscale step happens before this and is not counted.
- * This module is used only by the Snap a list flow (SNAP-4.5).
+ * The token is sent only to /api/wordlist and /api/say and never shown
+ * (SNAP-3.3). `uploadList` has a 45 s deadline from its start (token request
+ * included); passing it gives the `timeout` status, distinct from the
+ * parent's Cancel (`aborted`). The downscale step happens before this and is
+ * not counted. The 6 s limit of `fetchSay` is kept by the caller
+ * (`word-voice.ts`), which aborts the signal.
  *
  * Refs: SNAP-3.1 to SNAP-3.4, SNAP-4.1, SNAP-4.3, SNAP-4.5, SNAP-7.2;
- *       design 4.3, 4.4.
+ *       VOICE-9.1, VOICE-9.9, VOICE-10.4; design 4.3, 4.4, voice 9.1.
  */
 
+import { checkSayAudio, MAX_SAY_BYTES } from '../../../shared/logic/mp3.js';
+import { parseSayWord } from '../../../shared/logic/voice-word.js';
 import { finaliseWords } from '../../../shared/logic/word-list.js';
 import type { SafeStorage } from './safe-storage.js';
 import { defaultClock, type Clock } from './clock.js';
@@ -66,7 +75,41 @@ export type ApiClientDeps = {
 export type ApiClient = {
   getToken(signal?: AbortSignal): Promise<TokenResult>;
   uploadList(image: Blob, signal?: AbortSignal): Promise<UploadResult>;
+  /** Voice of one custom word from `/api/say`. Never throws. */
+  fetchSay(word: string, signal?: AbortSignal): Promise<SayResult>;
 };
+
+export type SayResult =
+  | { kind: 'audio'; bytes: ArrayBuffer }
+  | { kind: 'error'; status: UploadErrorStatus; retryAfterSec?: number };
+
+/** Read at most `limit` bytes of a response body; `null` if it is longer. */
+async function readBodyLimited(res: Response, limit: number): Promise<Uint8Array | null> {
+  const declared = res.headers.get('Content-Length');
+  if (declared !== null && /^\d{1,15}$/.test(declared) && Number(declared) > limit) return null;
+  const body = res.body;
+  if (body === null) return new Uint8Array(0);
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.length;
+    if (total > limit) {
+      await reader.cancel().catch(() => undefined);
+      return null;
+    }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(total);
+  let at = 0;
+  for (const c of chunks) {
+    out.set(c, at);
+    at += c.length;
+  }
+  return out;
+}
 
 function isValidToken(v: unknown): v is string {
   return typeof v === 'string' && v.length <= TOKEN_MAX && TOKEN_RE.test(v);
@@ -255,5 +298,57 @@ export function createApiClient(deps: ApiClientDeps): ApiClient {
     }
   }
 
-  return { getToken, uploadList };
+  /**
+   * The voice of one custom word. A word that is not a say word makes no
+   * request. One retry after a 401 with a fresh token. The result is built
+   * from the status only; server text is never copied (VOICE-9.9).
+   */
+  async function fetchSay(word: string, signal?: AbortSignal): Promise<SayResult> {
+    if (!parseSayWord(word).ok) return { kind: 'error', status: 'server' };
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      if (isAborted(signal)) return { kind: 'error', status: 'aborted' };
+      const t = await getToken(signal);
+      if (!t.ok) {
+        return t.retryAfterSec !== undefined
+          ? { kind: 'error', status: t.status, retryAfterSec: t.retryAfterSec }
+          : { kind: 'error', status: t.status };
+      }
+
+      let res: Response;
+      try {
+        res = await deps.fetch(`${base}/say?word=${encodeURIComponent(word)}`, {
+          method: 'GET',
+          headers: { Authorization: `Bearer ${t.token}` },
+          credentials: 'omit',
+          cache: 'default',
+          ...(signal !== undefined ? { signal } : {}),
+        });
+      } catch (error) {
+        return { kind: 'error', status: isAbort(signal, error) ? 'aborted' : 'network' };
+      }
+
+      if (res.status === 401) {
+        forgetToken();
+        continue;
+      }
+      if (res.status !== 200) return errorFrom(res);
+      if (!(res.headers.get('Content-Type') ?? '').toLowerCase().startsWith('audio/mpeg')) {
+        return { kind: 'error', status: 'unreadable' };
+      }
+      let bytes: Uint8Array | null;
+      try {
+        bytes = await readBodyLimited(res, MAX_SAY_BYTES);
+      } catch (error) {
+        return { kind: 'error', status: isAbort(signal, error) ? 'aborted' : 'network' };
+      }
+      if (isAborted(signal)) return { kind: 'error', status: 'aborted' };
+      if (bytes === null || !checkSayAudio(bytes)) return { kind: 'error', status: 'unreadable' };
+      const copy = new ArrayBuffer(bytes.length);
+      new Uint8Array(copy).set(bytes);
+      return { kind: 'audio', bytes: copy };
+    }
+    return { kind: 'error', status: 'unauthorized' };
+  }
+
+  return { getToken, uploadList, fetchSay };
 }

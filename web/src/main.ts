@@ -91,10 +91,13 @@ const store = createRoundStore({
   },
 
   speakWord: async (word) => {
-    // Built-in words play their pre-voiced MP3 (speech if it fails);
-    // custom words have no audioUrl and use the browser voice (SNAP-6.10).
+    // Built-in words play their pre-voiced MP3 (speech if it fails); custom
+    // words that are say words ask /api/say first, with the browser voice as
+    // the fallback (SNAP-6.10, VOICE-9). A round that moved on drops the result.
     const target = store.getState().target;
-    await engine.speakEntry(target !== null && target.word === word ? target : { word });
+    await engine.speakEntry(target !== null && target.word === word ? target : { word }, {
+      isCurrent: () => store.getState().target?.word === word,
+    });
   },
 
   spellLetters: async (word) => {
@@ -121,6 +124,9 @@ const store = createRoundStore({
 const storage = createSafeStorage(defaultStorageBackend());
 const customPacks = withCardCleanup(createCustomPackStore(storage), practice);
 const api = createApiClient({ fetch: (url, init) => fetch(url, init), storage });
+
+// Custom words are voiced by /api/say; built-in words and letters never use it (VOICE-9.3, 9.4).
+engine.setSayFetcher((word, signal) => api.fetchSay(word, signal));
 
 // ---------------------------------------------------------------------------
 // Screens

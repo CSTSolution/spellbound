@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as fc from 'fast-check';
-import { DEFAULT_BUDGET_FILE, DEFAULT_LIMITS, parseConfig, type EnvLike } from './config.js';
+import { DEFAULT_BUDGET_FILE, DEFAULT_LIMITS, parseConfig, parseWorkerUrl, type EnvLike } from './config.js';
 
 const SECRET = 's'.repeat(32);
 
@@ -95,6 +95,80 @@ describe('parseConfig', () => {
     const c = parseConfig({});
     expect(c.aiAvailable).toBe(false);
     expect(c.tokensAvailable).toBe(false);
+  });
+});
+
+describe('parseConfig — voice', () => {
+  it('has safe defaults', () => {
+    const c = parseConfig(GOOD);
+    expect(c.voiceDisabled).toBe(false);
+    expect(c.voiceWorkerUrl).toBe('');
+    expect(c.voiceDailySynthCap).toBe(2000);
+    expect(c.voiceCacheMaxFiles).toBe(5000);
+    expect(c.voiceCacheDir).toBe('server/data/voice');
+    expect(c.limits.sayDevicePerMin).toBe(30);
+    expect(c.limits.sayDevicePerDay).toBe(300);
+    expect(c.limits.sayIpPerMin).toBe(60);
+    expect(c.limits.sayIpPerDay).toBe(1000);
+  });
+
+  it('VOICE_DISABLED=1 sets the switch; other values do not', () => {
+    expect(parseConfig({ ...GOOD, VOICE_DISABLED: '1' }).voiceDisabled).toBe(true);
+    for (const v of ['0', 'true', '', ' ']) expect(parseConfig({ ...GOOD, VOICE_DISABLED: v }).voiceDisabled).toBe(false);
+  });
+
+  it('bad numbers fall back to the defaults', () => {
+    const c = parseConfig({
+      ...GOOD,
+      VOICE_DAILY_SYNTH_CAP: '-1',
+      VOICE_CACHE_MAX_FILES: 'lots',
+      LIMIT_SAY_DEVICE_PER_MIN: '0',
+      LIMIT_SAY_IP_PER_DAY: '1e3',
+      VOICE_CACHE_DIR: '  ',
+    });
+    expect(c.voiceDailySynthCap).toBe(2000);
+    expect(c.voiceCacheMaxFiles).toBe(5000);
+    expect(c.limits.sayDevicePerMin).toBe(30);
+    expect(c.limits.sayIpPerDay).toBe(1000);
+    expect(c.voiceCacheDir).toBe('server/data/voice');
+  });
+
+  it('applies good overrides', () => {
+    const c = parseConfig({
+      ...GOOD,
+      VOICE_DAILY_SYNTH_CAP: '5',
+      VOICE_CACHE_MAX_FILES: '9',
+      VOICE_CACHE_DIR: '/tmp/v',
+      LIMIT_SAY_DEVICE_PER_MIN: '2',
+    });
+    expect(c.voiceDailySynthCap).toBe(5);
+    expect(c.voiceCacheMaxFiles).toBe(9);
+    expect(c.voiceCacheDir).toBe('/tmp/v');
+    expect(c.limits.sayDevicePerMin).toBe(2);
+  });
+
+  it('accepts only a loopback http worker URL', () => {
+    expect(parseWorkerUrl('http://127.0.0.1:8790')).toBe('http://127.0.0.1:8790');
+    expect(parseWorkerUrl('http://localhost:8790')).toBe('http://localhost:8790');
+    expect(parseWorkerUrl('http://[::1]:8790')).toBe('http://[::1]:8790');
+    expect(parseConfig({ ...GOOD, VOICE_WORKER_URL: 'http://127.0.0.1:8790' }).voiceWorkerUrl).toBe(
+      'http://127.0.0.1:8790',
+    );
+    for (const bad of [
+      'http://evil.example',
+      'https://127.0.0.1',
+      'http://127.0.0.1.evil.example',
+      'http://127.0.0.1@evil.example',
+      'http://user:pw@127.0.0.1:8790',
+      'file:///x',
+      'not a url',
+      '',
+      '   ',
+    ]) {
+      expect(parseWorkerUrl(bad)).toBe('');
+      expect(parseConfig({ ...GOOD, VOICE_WORKER_URL: bad }).voiceWorkerUrl).toBe('');
+    }
+    expect(parseWorkerUrl(undefined)).toBe('');
   });
 });
 

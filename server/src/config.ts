@@ -24,9 +24,24 @@ export type Limits = {
   strikesDevice: number;
   strikesIp: number;
   maxKeys: number;
+  /** /api/say limits, kept apart from the photo limits (VOICE-4.5). */
+  sayDevicePerMin: number;
+  sayDevicePerDay: number;
+  sayIpPerMin: number;
+  sayIpPerDay: number;
 };
 
 export type Config = {
+  /** Kill switch for /api/say: VOICE_DISABLED=1 (VOICE-4.2). */
+  voiceDisabled: boolean;
+  /** Loopback `http:` URL of the voice worker, or '' when missing or not accepted (VOICE-7.1). */
+  voiceWorkerUrl: string;
+  /** Worker calls allowed per UTC day (VOICE-6.4). */
+  voiceDailySynthCap: number;
+  /** Most clips kept on disk (VOICE-5.3). */
+  voiceCacheMaxFiles: number;
+  /** Directory of the clip cache (VOICE-5.1). */
+  voiceCacheDir: string;
   /** Kill switch: AI_DISABLED=1. */
   aiDisabled: boolean;
   /** Key, budget and both prices are valid. */
@@ -62,7 +77,34 @@ export const DEFAULT_LIMITS: Readonly<Limits> = {
   strikesDevice: 5,
   strikesIp: 10,
   maxKeys: 10_000,
+  sayDevicePerMin: 30,
+  sayDevicePerDay: 300,
+  sayIpPerMin: 60,
+  sayIpPerDay: 1000,
 };
+
+export const DEFAULT_VOICE_DAILY_SYNTH_CAP = 2000;
+export const DEFAULT_VOICE_CACHE_MAX_FILES = 5000;
+export const DEFAULT_VOICE_CACHE_DIR = 'server/data/voice';
+
+/**
+ * The worker URL, only if it is `http:` on 127.0.0.1, localhost or [::1]
+ * (VOICE-7.1). Anything else gives ''. Returns the origin without a path.
+ */
+export function parseWorkerUrl(raw: string | undefined): string {
+  const s = raw?.trim() ?? '';
+  if (s === '') return '';
+  let url: URL;
+  try {
+    url = new URL(s);
+  } catch {
+    return '';
+  }
+  if (url.protocol !== 'http:') return '';
+  if (url.username !== '' || url.password !== '') return '';
+  if (url.hostname !== '127.0.0.1' && url.hostname !== 'localhost' && url.hostname !== '[::1]') return '';
+  return url.origin;
+}
 
 /** A finite number greater than zero, or null. */
 function parsePositiveNumber(raw: string | undefined): number | null {
@@ -109,11 +151,20 @@ export function parseConfig(env: EnvLike): Config {
     strikesDevice: parsePositiveInt(env['LIMIT_STRIKES_DEVICE'], d.strikesDevice),
     strikesIp: parsePositiveInt(env['LIMIT_STRIKES_IP'], d.strikesIp),
     maxKeys: parsePositiveInt(env['LIMIT_MAX_KEYS'], d.maxKeys),
+    sayDevicePerMin: parsePositiveInt(env['LIMIT_SAY_DEVICE_PER_MIN'], d.sayDevicePerMin),
+    sayDevicePerDay: parsePositiveInt(env['LIMIT_SAY_DEVICE_PER_DAY'], d.sayDevicePerDay),
+    sayIpPerMin: parsePositiveInt(env['LIMIT_SAY_IP_PER_MIN'], d.sayIpPerMin),
+    sayIpPerDay: parsePositiveInt(env['LIMIT_SAY_IP_PER_DAY'], d.sayIpPerDay),
   };
 
   const port = parsePositiveInt(env['PORT'], 3001);
 
   return {
+    voiceDisabled: env['VOICE_DISABLED']?.trim() === '1',
+    voiceWorkerUrl: parseWorkerUrl(env['VOICE_WORKER_URL']),
+    voiceDailySynthCap: parsePositiveInt(env['VOICE_DAILY_SYNTH_CAP'], DEFAULT_VOICE_DAILY_SYNTH_CAP),
+    voiceCacheMaxFiles: parsePositiveInt(env['VOICE_CACHE_MAX_FILES'], DEFAULT_VOICE_CACHE_MAX_FILES),
+    voiceCacheDir: nonEmpty(env['VOICE_CACHE_DIR'], DEFAULT_VOICE_CACHE_DIR),
     aiDisabled: env['AI_DISABLED']?.trim() === '1',
     aiAvailable,
     tokensAvailable,

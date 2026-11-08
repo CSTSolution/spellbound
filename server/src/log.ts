@@ -29,6 +29,8 @@ export type LogEntry = {
   stopReason: string;
   providerKind?: string;
   providerStatus?: number;
+  /** /api/say only: did the clip come from the cache (VOICE-8.1). */
+  cache?: 'hit' | 'miss' | 'none';
 };
 
 export type LogFields = Readonly<Record<string, string | number | boolean>>;

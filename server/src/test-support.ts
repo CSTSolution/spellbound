@@ -14,6 +14,157 @@ import { RateLimiter } from './guards/rate-limiter.js';
 import { StrikeBlocker } from './guards/strikes.js';
 import type { WordsRequest } from './guards/scope.js';
 import { createJsonLogger } from './log.js';
+import { createVoiceDeps, type VoiceDeps } from './voice/deps.js';
+import { WorkerFailure, type Clock, type SynthRun } from './voice/scheduler.js';
+import type { VoiceFs } from './voice/cache.js';
+
+// --- fake voice worker and clock -----------------------------------------------
+
+/** Timers you advance by hand. */
+export class FakeTimerClock implements Clock {
+  now = 0;
+  private nextId = 1;
+  private readonly timers = new Map<number, { at: number; fn: () => void }>();
+  setTimeout(fn: () => void, ms: number): unknown {
+    const id = this.nextId++;
+    this.timers.set(id, { at: this.now + ms, fn });
+    return id;
+  }
+  clearTimeout(handle: unknown): void {
+    this.timers.delete(handle as number);
+  }
+  advance(ms: number): void {
+    const target = this.now + ms;
+    for (;;) {
+      let bestId = -1;
+      let bestAt = Infinity;
+      for (const [id, t] of this.timers) {
+        if (t.at <= target && t.at < bestAt) {
+          bestAt = t.at;
+          bestId = id;
+        }
+      }
+      if (bestId === -1) break;
+      const t = this.timers.get(bestId);
+      this.timers.delete(bestId);
+      this.now = Math.max(this.now, bestAt);
+      t?.fn();
+    }
+    this.now = target;
+  }
+}
+
+/** A worker you script. It counts calls and never touches a network. */
+export class FakeWorker {
+  /** Every word it was asked to voice, in order. */
+  readonly words: string[] = [];
+  active = 0;
+  maxActive = 0;
+  /** What a call returns. Default: valid MP3 bytes. May throw or never settle. */
+  reply: (word: string) => Uint8Array | Promise<Uint8Array> = () => mp3Bytes();
+  private gate: Promise<void> | null = null;
+
+  get calls(): number {
+    return this.words.length;
+  }
+
+  /** Hold every call until the returned function is called. */
+  hold(): () => void {
+    let release: () => void = () => undefined;
+    this.gate = new Promise<void>((resolve) => {
+      release = () => {
+        this.gate = null;
+        resolve();
+      };
+    });
+    return release;
+  }
+
+  /** Make calls fail with a worker failure of this kind. */
+  failWith(reason: 'unreachable' | 'timeout' | 'status' | 'bad_audio'): void {
+    this.reply = () => {
+      throw new WorkerFailure(reason);
+    };
+  }
+
+  /** Make calls never settle. */
+  hang(): void {
+    this.reply = () => new Promise<Uint8Array>(() => undefined);
+  }
+
+  readonly run: SynthRun = async (word) => {
+    this.words.push(word);
+    this.active += 1;
+    this.maxActive = Math.max(this.maxActive, this.active);
+    try {
+      if (this.gate !== null) await this.gate;
+      return await this.reply(word);
+    } finally {
+      this.active -= 1;
+    }
+  };
+}
+
+// --- fake voice file system ------------------------------------------------------
+
+export type FsCall =
+  | { op: 'mkdir' | 'list' | 'read' | 'remove'; path: string }
+  | { op: 'writeFile'; path: string; bytes: Uint8Array }
+  | { op: 'rename'; from: string; to: string };
+
+/** In-memory `VoiceFs` that records every call. Paths are full strings. */
+export class MemoryVoiceFs implements VoiceFs {
+  readonly files = new Map<string, Uint8Array>();
+  readonly calls: FsCall[] = [];
+  failWrite = false;
+  failRename = false;
+
+  mkdir(dir: string): Promise<void> {
+    this.calls.push({ op: 'mkdir', path: dir });
+    return Promise.resolve();
+  }
+  list(dir: string): Promise<string[]> {
+    this.calls.push({ op: 'list', path: dir });
+    const prefix = dir.endsWith('/') ? dir : `${dir}/`;
+    return Promise.resolve(
+      [...this.files.keys()].filter((p) => p.startsWith(prefix)).map((p) => p.slice(prefix.length)),
+    );
+  }
+  read(path: string): Promise<Uint8Array | null> {
+    this.calls.push({ op: 'read', path });
+    return Promise.resolve(this.files.get(path) ?? null);
+  }
+  writeFile(path: string, bytes: Uint8Array): Promise<void> {
+    this.calls.push({ op: 'writeFile', path, bytes });
+    if (this.failWrite) return Promise.reject(new Error('disk full'));
+    this.files.set(path, bytes);
+    return Promise.resolve();
+  }
+  rename(from: string, to: string): Promise<void> {
+    this.calls.push({ op: 'rename', from, to });
+    if (this.failRename) return Promise.reject(new Error('rename failed'));
+    const bytes = this.files.get(from);
+    if (bytes === undefined) return Promise.reject(new Error('missing'));
+    this.files.delete(from);
+    this.files.set(to, bytes);
+    return Promise.resolve();
+  }
+  remove(path: string): Promise<void> {
+    this.calls.push({ op: 'remove', path });
+    this.files.delete(path);
+    return Promise.resolve();
+  }
+
+  /** Calls that change the disk (everything except mkdir/list/read). */
+  get mutations(): FsCall[] {
+    return this.calls.filter((c) => c.op === 'writeFile' || c.op === 'rename' || c.op === 'remove');
+  }
+}
+
+/** Smallest bytes that pass `checkSayAudio`. */
+export function mp3Bytes(extra = 16, fill = 7): Uint8Array {
+  return Uint8Array.from([0xff, 0xfb, ...new Array<number>(extra).fill(fill)]);
+}
 
 export const TEST_API_KEY = 'sk-ant-api03-TESTKEYTESTKEYTESTKEY0123456789';
 export const TEST_SECRET = 'route-test-secret-route-test-secret-123';
@@ -92,11 +243,27 @@ export type Harness = {
   lines: string[];
   /** Only request lines, parsed. */
   requestLogs(): Array<Record<string, unknown>>;
+  voice: VoiceDeps;
+  voiceFs: MemoryVoiceFs;
+  worker: FakeWorker;
+  vclock: FakeTimerClock;
+  /** URLs the real worker client would have fetched (only with `workerFromConfig`). */
+  fetchedUrls: string[];
+};
+
+export type HarnessOptions = {
+  client?: FakeClient | null;
+  store?: BudgetStore;
+  /** `null` = no worker (the scheduler is absent). Default: a fresh fake worker. */
+  worker?: FakeWorker | null;
+  /** Build the worker client from `VOICE_WORKER_URL` instead of the fake worker. */
+  workerFromConfig?: boolean;
+  voiceFs?: MemoryVoiceFs;
 };
 
 export function makeHarness(
   envOverrides: Record<string, string | undefined> = {},
-  options: { client?: FakeClient | null; store?: BudgetStore } = {},
+  options: HarnessOptions = {},
 ): Harness {
   const config = parseConfig({ ...BASE_ENV, ...envOverrides });
   const client = options.client === undefined ? new FakeClient() : options.client;
@@ -122,6 +289,24 @@ export function makeHarness(
     NOW,
   );
   let counter = 0;
+  const worker = options.worker === undefined || options.worker === null ? new FakeWorker() : options.worker;
+  const voiceFs = options.voiceFs ?? new MemoryVoiceFs();
+  const vclock = new FakeTimerClock();
+  const fetchedUrls: string[] = [];
+  const fakeFetch = ((url: string | URL | Request) => {
+    fetchedUrls.push(String(url));
+    return Promise.reject(new Error('no network in tests'));
+  }) as typeof fetch;
+  let fileCounter = 0;
+  const voice = createVoiceDeps({
+    config,
+    fs: voiceFs,
+    fetch: fakeFetch,
+    now: () => clock.now,
+    random: (length) => new Uint8Array(length).fill((fileCounter += 1) & 0xff),
+    clock: vclock,
+    ...(options.workerFromConfig === true ? {} : { run: options.worker === null ? null : worker.run }),
+  });
   const deps: AppDeps = {
     config,
     client,
@@ -132,6 +317,7 @@ export function makeHarness(
     limiter,
     strikes,
     budget,
+    voice,
   };
   const app = createApp(deps);
   return {
@@ -144,6 +330,11 @@ export function makeHarness(
     budget,
     clock,
     lines,
+    voice,
+    voiceFs,
+    worker,
+    vclock,
+    fetchedUrls,
     requestLogs: () =>
       lines
         .map((l) => JSON.parse(l) as Record<string, unknown>)
@@ -201,6 +392,32 @@ export function wordlistRequest(options: WordlistRequestOptions = {}): Request {
   for (const extra of options.extraImages ?? []) form.append('image', new File([extra], 'photo2', { type: mime }));
   for (const [name, value] of Object.entries(options.extraFields ?? {})) form.append(name, value);
   return new Request('http://test.local/api/wordlist', { method: 'POST', headers, body: form });
+}
+
+export type SaysRequestOptions = {
+  ip?: string | null;
+  /** `null` = no Authorization header. Default: a valid token. */
+  token?: string | null;
+  method?: string;
+  /** The exact query string (without `?`), instead of `word=<encoded word>`. */
+  query?: string;
+  headers?: Record<string, string>;
+  /** Send a body (only for methods that allow it). */
+  body?: string;
+};
+
+/** `GET /api/say?word=<word>` with the same defaults as `wordlistRequest`. */
+export function saysRequest(word: string | null, options: SaysRequestOptions = {}): Request {
+  const headers = new Headers(options.headers);
+  const ip = options.ip === undefined ? DEFAULT_IP : options.ip;
+  if (ip !== null) headers.set('x-client-ip', ip);
+  const token = options.token === undefined ? validToken() : options.token;
+  if (token !== null) headers.set('authorization', `Bearer ${token}`);
+  const query = options.query ?? (word === null ? '' : `word=${encodeURIComponent(word)}`);
+  const url = `http://test.local/api/say${query === '' ? '' : `?${query}`}`;
+  const method = options.method ?? 'GET';
+  const hasBody = options.body !== undefined && method !== 'GET' && method !== 'HEAD';
+  return new Request(url, { method, headers, ...(hasBody ? { body: options.body } : {}) });
 }
 
 export function deviceRequest(ip: string | null = DEFAULT_IP): Request {

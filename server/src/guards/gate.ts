@@ -39,7 +39,8 @@ export type ErrorCode =
   | 'too_large'
   | 'bad_request'
   | 'unsupported_type'
-  | 'unreadable';
+  | 'unreadable'
+  | 'voice_unavailable';
 
 export type GateStatus = 400 | 401 | 413 | 415 | 429 | 503;
 

@@ -23,6 +23,8 @@ import { createFileBudgetStore, type FsOps } from './guards/budget-file-store.js
 import { RateLimiter } from './guards/rate-limiter.js';
 import { StrikeBlocker } from './guards/strikes.js';
 import { createJsonLogger } from './log.js';
+import { createVoiceDeps } from './voice/deps.js';
+import { createNodeVoiceFs } from './voice/fs.js';
 
 const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(['127.0.0.1', '::1', 'localhost']);
 
@@ -43,6 +45,24 @@ const fsOps: FsOps = {
 };
 
 const now = (): number => Date.now();
+
+const voice = createVoiceDeps({
+  config,
+  fs: createNodeVoiceFs(),
+  fetch: globalThis.fetch,
+  now,
+  random: (length) => new Uint8Array(randomBytes(length)),
+  clock: {
+    setTimeout: (fn, ms) => globalThis.setTimeout(fn, ms),
+    clearTimeout: (handle) => globalThis.clearTimeout(handle as ReturnType<typeof setTimeout>),
+  },
+});
+
+// The cache must be ready before listening. If it cannot start, the route
+// still works but stores nothing (a fixed line, no paths).
+const cacheReady: Promise<void> = voice.cache.init().catch(() => {
+  logger.error('startup_voice_cache', { problem: 'cache_init_failed' });
+});
 
 const budget = new BudgetTracker(
   {
@@ -68,7 +88,8 @@ const app = createApp({
     ipThreshold: config.limits.strikesIp,
   }),
   budget,
-});
+  voice,
+}); 
 
 // One startup error per missing piece; the server keeps running and answers 503 (SNAP-8.5, SNAP-9.10).
 if (!config.tokensAvailable) {
@@ -81,11 +102,15 @@ if (!LOOPBACK_HOSTS.has(config.host)) {
   logger.info('startup_warning', { warning: 'host_is_not_loopback', host: config.host });
 }
 
-serve({ fetch: app.fetch, hostname: config.host, port: config.port }, (info) => {
-  logger.info('listening', {
-    port: info.port,
-    aiAvailable: config.aiAvailable,
-    tokensAvailable: config.tokensAvailable,
-    aiDisabled: config.aiDisabled,
+void cacheReady.then(() => {
+  serve({ fetch: app.fetch, hostname: config.host, port: config.port }, (info) => {
+    logger.info('listening', {
+      port: info.port,
+      aiAvailable: config.aiAvailable,
+      tokensAvailable: config.tokensAvailable,
+      aiDisabled: config.aiDisabled,
+      voiceDisabled: config.voiceDisabled,
+      voiceWorkerConfigured: config.voiceWorkerUrl !== '',
+    });
   });
 });

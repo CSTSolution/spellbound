@@ -101,3 +101,43 @@ describe('createJsonLogger', () => {
     expect(JSON.parse(lines[1] ?? '')).toMatchObject({ level: 'error', event: 'boom' });
   });
 });
+
+describe('createJsonLogger — cache field (/api/say)', () => {
+  const sayEntry = (cache?: 'hit' | 'miss' | 'none'): LogEntry => ({
+    ts: '2026-11-08T00:00:00.000Z',
+    route: '/api/say',
+    status: 200,
+    verdict: 'ok',
+    deviceHash: 'none',
+    ipHash: hashId(TEST_SECRET, 'ip', '203.0.113.7'),
+    inTok: 0,
+    outTok: 0,
+    costUsd: 0,
+    latencyMs: 3,
+    stopReason: 'none',
+    ...(cache !== undefined ? { cache } : {}),
+  });
+
+  it('writes the cache field next to the usual fields', () => {
+    for (const cache of ['hit', 'miss', 'none'] as const) {
+      const lines: string[] = [];
+      const log = createJsonLogger({ write: (l) => lines.push(l), secrets: [TEST_SECRET] });
+      log.request(sayEntry(cache));
+      expect(lines).toHaveLength(1);
+      const parsed = JSON.parse(lines[0] ?? '') as Record<string, unknown>;
+      expect(parsed['cache']).toBe(cache);
+      for (const f of ['ts', 'route', 'status', 'verdict', 'deviceHash', 'ipHash', 'latencyMs']) {
+        expect(parsed).toHaveProperty(f);
+      }
+    }
+  });
+
+  it('omits the field when it is not set, and still redacts secrets', () => {
+    const lines: string[] = [];
+    const log = createJsonLogger({ write: (l) => lines.push(l), secrets: [TEST_SECRET] });
+    log.request({ ...sayEntry(), verdict: `x ${TEST_SECRET}` });
+    const parsed = JSON.parse(lines[0] ?? '') as Record<string, unknown>;
+    expect(parsed).not.toHaveProperty('cache');
+    expect(lines[0]).not.toContain(TEST_SECRET);
+  });
+});

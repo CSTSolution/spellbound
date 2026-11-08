@@ -15,7 +15,9 @@ import type { StrikeBlocker } from './guards/strikes.js';
 import type { Logger } from './log.js';
 import { registerDeviceRoute } from './routes/device.js';
 import { errorResponse } from './routes/reply.js';
+import { registerSayRoute } from './routes/say.js';
 import { registerWordlistRoute } from './routes/wordlist.js';
+import type { VoiceDeps } from './voice/deps.js';
 
 export type AppDeps = {
   config: Config;
@@ -28,6 +30,8 @@ export type AppDeps = {
   limiter: RateLimiter;
   strikes: StrikeBlocker;
   budget: BudgetTracker;
+  /** Cache and scheduler of /api/say. */
+  voice: VoiceDeps;
 };
 
 export function createApp(deps: AppDeps): Hono {
@@ -35,6 +39,7 @@ export function createApp(deps: AppDeps): Hono {
 
   registerDeviceRoute(app, deps);
   registerWordlistRoute(app, deps);
+  registerSayRoute(app, deps);
 
   app.notFound((c) => errorResponse(c, 404, 'bad_request'));
 

@@ -17,7 +17,8 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import * as fc from 'fast-check';
 import { AudioEngine } from './engine.js';
-import type { AudioBufferLike, AudioBufferSourceNodeLike, FullAudioContextLike } from './engine.js';
+import type { AudioBufferLike, AudioBufferSourceNodeLike, FullAudioContextLike, SayFetcher } from './engine.js';
+import type { Clock } from '../lib/clock.js';
 import type { SfxName } from './sfx.js';
 import {
   setSpeechSynthOverride,
@@ -67,6 +68,7 @@ interface FakeCtxRecording {
   gainNodesCreated: number;
   sourcesStarted: number;
   resumed: boolean;
+  decodes: number;
 }
 
 /**
@@ -83,6 +85,7 @@ function makeFakeCtx(shouldDecodeSucceed = true): {
     gainNodesCreated: 0,
     sourcesStarted: 0,
     resumed: false,
+    decodes: 0,
   };
 
   const destination = {} as AudioDestinationNode;
@@ -135,6 +138,7 @@ function makeFakeCtx(shouldDecodeSucceed = true): {
     },
 
     async decodeAudioData(_buf: ArrayBuffer): Promise<AudioBuffer> {
+      rec.decodes++;
       if (!shouldDecodeSucceed) {
         throw new Error('Fake decode failure');
       }
@@ -156,8 +160,13 @@ function makeFakeCtx(shouldDecodeSucceed = true): {
   return { ctx, rec };
 }
 
+/** Bytes that pass the MP3 check (an MPEG frame sync). Fixtures must look like MP3 (VOICE-9.10). */
+function mp3Buffer(): ArrayBuffer {
+  return Uint8Array.from([0xff, 0xfb, 0x90, 0x00, 1, 2, 3, 4]).buffer;
+}
+
 /** Always-succeeds fake fetch. */
-const fakeFetch = async (_url: string): Promise<ArrayBuffer> => new ArrayBuffer(0);
+const fakeFetch = async (_url: string): Promise<ArrayBuffer> => mp3Buffer();
 
 /** Always-fails fake fetch (simulates 404 / network error). */
 const failingFetch = async (url: string): Promise<ArrayBuffer> => {
@@ -211,7 +220,7 @@ describe('AudioEngine — playWord', () => {
     const fetched: string[] = [];
     const trackingFetch = async (url: string): Promise<ArrayBuffer> => {
       fetched.push(url);
-      return new ArrayBuffer(0);
+      return mp3Buffer();
     };
     const { ctx } = makeFakeCtx();
     const engine = new AudioEngine(() => ctx, trackingFetch);
@@ -225,7 +234,7 @@ describe('AudioEngine — playWord', () => {
     let fetchCount = 0;
     const countingFetch = async (_url: string): Promise<ArrayBuffer> => {
       fetchCount++;
-      return new ArrayBuffer(0);
+      return mp3Buffer();
     };
     const { ctx } = makeFakeCtx();
     const engine = new AudioEngine(() => ctx, countingFetch);
@@ -255,7 +264,7 @@ describe('AudioEngine — playLetter', () => {
     const fetched: string[] = [];
     const trackingFetch = async (url: string): Promise<ArrayBuffer> => {
       fetched.push(url);
-      return new ArrayBuffer(0);
+      return mp3Buffer();
     };
     const { ctx } = makeFakeCtx();
     const engine = new AudioEngine(() => ctx, trackingFetch);
@@ -407,7 +416,7 @@ describe('AudioEngine — playLetterSequence', () => {
     const fetched: string[] = [];
     const trackingFetch = async (url: string): Promise<ArrayBuffer> => {
       fetched.push(url);
-      return new ArrayBuffer(0);
+      return mp3Buffer();
     };
     const { ctx } = makeFakeCtx();
     const engine = new AudioEngine(() => ctx, trackingFetch);
@@ -635,7 +644,7 @@ describe('AudioEngine — speakEntry (SNAP-6.10)', () => {
     const urls: string[] = [];
     const engine = new AudioEngine(() => ctx, async (url) => {
       urls.push(url);
-      return new ArrayBuffer(0);
+      return mp3Buffer();
     });
     const synth = fakeSynth();
     setSpeechSynthOverride(synth);
@@ -680,5 +689,276 @@ describe('AudioEngine — speakEntry (SNAP-6.10)', () => {
     setSpeechSynthOverride(synth);
     expect(await engine.speakEntry({ word: 'cat', audioUrl: '/audio/words/cat.mp3' })).toBe('speech');
     expect(synth.spoken).toBe(1);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 9. Custom words through /api/say (VOICE-9.1 to VOICE-9.10)
+// ---------------------------------------------------------------------------
+
+describe('AudioEngine — custom words with a say fetcher', () => {
+  function speechSpy(): { spoken: string[] } {
+    const spoken: string[] = [];
+    setUtteranceFactory((text: string): UtteranceLike => {
+      spoken.push(text);
+      return { lang: 'en-US', rate: 0.8, onend: null, onerror: null };
+    });
+    setSpeechSynthOverride({
+      speak(u) {
+        u.onend?.();
+      },
+      cancel() {},
+    });
+    return { spoken };
+  }
+
+  function fetcher(reply: () => ReturnType<SayFetcher> = async () => ({ kind: 'audio', bytes: mp3Buffer() })) {
+    const words: string[] = [];
+    const fn: SayFetcher = (word, signal) => {
+      words.push(word);
+      void signal;
+      return reply();
+    };
+    return { fn, words };
+  }
+
+  class ManualClock implements Clock {
+    readonly callbacks = new Map<number, () => void>();
+    private next = 1;
+    setTimeout(fn: () => void): unknown {
+      const id = this.next++;
+      this.callbacks.set(id, fn);
+      return id;
+    }
+    clearTimeout(handle: unknown): void {
+      this.callbacks.delete(handle as number);
+    }
+    fireAll(): void {
+      for (const [id, fn] of [...this.callbacks]) {
+        this.callbacks.delete(id);
+        fn();
+      }
+    }
+  }
+
+  it('asks the fetcher once, plays the clip, and a replay reuses the decoded buffer', async () => {
+    const { ctx, rec } = makeFakeCtx();
+    const { spoken } = speechSpy();
+    const engine = new AudioEngine(() => ctx, failingFetch);
+    const f = fetcher();
+    engine.setSayFetcher(f.fn);
+
+    expect(await engine.speakEntry({ word: 'pumpkin' })).toBe('audio');
+    expect(await engine.speakEntry({ word: 'pumpkin' })).toBe('audio');
+    expect(f.words).toEqual(['pumpkin']);
+    expect(rec.sourcesStarted).toBe(2);
+    expect(rec.decodes).toBe(1);
+    expect(spoken).toEqual([]);
+  });
+
+  it('a built-in word with a failing clip uses the browser voice and never calls the fetcher', async () => {
+    const { ctx } = makeFakeCtx();
+    const { spoken } = speechSpy();
+    const engine = new AudioEngine(() => ctx, failingFetch);
+    const f = fetcher();
+    engine.setSayFetcher(f.fn);
+
+    expect(await engine.speakEntry({ word: 'cat', audioUrl: '/audio/words/cat.mp3' })).toBe('speech');
+    expect(f.words).toEqual([]);
+    expect(spoken).toEqual(['cat']);
+  });
+
+  it('a word with an apostrophe or hyphen uses the browser voice and never calls the fetcher', async () => {
+    const { ctx } = makeFakeCtx();
+    const { spoken } = speechSpy();
+    const engine = new AudioEngine(() => ctx, failingFetch);
+    const f = fetcher();
+    engine.setSayFetcher(f.fn);
+
+    expect(await engine.speakEntry({ word: "it's" })).toBe('speech');
+    expect(await engine.speakEntry({ word: 'x-ray' })).toBe('speech');
+    expect(f.words).toEqual([]);
+    expect(spoken).toEqual(["it's", 'x-ray']);
+  });
+
+  it('letters use the static clips only', async () => {
+    const { ctx, rec } = makeFakeCtx();
+    const engine = new AudioEngine(() => ctx, fakeFetch);
+    const f = fetcher();
+    engine.setSayFetcher(f.fn);
+    engine._sleepFn = async () => {};
+
+    await engine.playLetter('a');
+    await engine.playLetterSequence('cat');
+    expect(f.words).toEqual([]);
+    expect(rec.sourcesStarted).toBe(4);
+  });
+
+  it('a missing static file answered with HTML is never decoded; the browser voice speaks', async () => {
+    const { ctx, rec } = makeFakeCtx();
+    const { spoken } = speechSpy();
+    const html = async (): Promise<ArrayBuffer> => new TextEncoder().encode('<!doctype html><html></html>').buffer as ArrayBuffer;
+    const engine = new AudioEngine(() => ctx, html);
+
+    expect(await engine.speakEntry({ word: 'cat', audioUrl: '/audio/words/cat.mp3' })).toBe('speech');
+    expect(rec.decodes).toBe(0);
+    expect(spoken).toEqual(['cat']);
+    expect(await engine.playLetter('a')).toBe(false);
+    expect(rec.decodes).toBe(0);
+  });
+
+  it('a fetched clip that is not MP3 is never decoded; the browser voice speaks', async () => {
+    const { ctx, rec } = makeFakeCtx();
+    const { spoken } = speechSpy();
+    const engine = new AudioEngine(() => ctx, fakeFetch);
+    engine.setSayFetcher(fetcher(async () => ({ kind: 'audio', bytes: new TextEncoder().encode('<html>').buffer as ArrayBuffer })).fn);
+
+    expect(await engine.speakEntry({ word: 'pumpkin' })).toBe('speech');
+    expect(rec.decodes).toBe(0);
+    expect(spoken).toEqual(['pumpkin']);
+  });
+
+  it('a fetcher error or throw falls back to the browser voice once', async () => {
+    for (const reply of [
+      async () => ({ kind: 'error' as const }),
+      async (): Promise<never> => {
+        throw new Error('network');
+      },
+    ]) {
+      const { ctx, rec } = makeFakeCtx();
+      const { spoken } = speechSpy();
+      const engine = new AudioEngine(() => ctx, fakeFetch);
+      engine.setSayFetcher(fetcher(reply).fn);
+      expect(await engine.speakEntry({ word: 'pumpkin' })).toBe('speech');
+      expect(spoken).toEqual(['pumpkin']);
+      expect(rec.sourcesStarted).toBe(0);
+    }
+  });
+
+  it('a decode failure falls back to the browser voice', async () => {
+    const { ctx, rec } = makeFakeCtx(false);
+    const { spoken } = speechSpy();
+    const engine = new AudioEngine(() => ctx, fakeFetch);
+    engine.setSayFetcher(fetcher().fn);
+    expect(await engine.speakEntry({ word: 'pumpkin' })).toBe('speech');
+    expect(spoken).toEqual(['pumpkin']);
+    expect(rec.sourcesStarted).toBe(0);
+  });
+
+  it('after the 6 s limit the browser voice speaks and a late clip never plays', async () => {
+    const { ctx, rec } = makeFakeCtx();
+    const { spoken } = speechSpy();
+    const clock = new ManualClock();
+    const engine = new AudioEngine(() => ctx, fakeFetch, clock);
+    let late: (v: { kind: 'audio'; bytes: ArrayBuffer }) => void = () => {};
+    engine.setSayFetcher(
+      fetcher(() => new Promise((resolve) => {
+        late = resolve;
+      })).fn,
+    );
+
+    const p = engine.speakEntry({ word: 'pumpkin' });
+    await Promise.resolve();
+    clock.fireAll();
+    expect(await p).toBe('speech');
+    late({ kind: 'audio', bytes: mp3Buffer() });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(rec.sourcesStarted).toBe(0);
+    expect(spoken).toEqual(['pumpkin']);
+    expect(clock.callbacks.size).toBe(0);
+  });
+
+  it('a newer speakEntry makes the older one silent', async () => {
+    const { ctx, rec } = makeFakeCtx();
+    const { spoken } = speechSpy();
+    const engine = new AudioEngine(() => ctx, fakeFetch);
+    let releaseFirst: (v: { kind: 'audio'; bytes: ArrayBuffer }) => void = () => {};
+    let calls = 0;
+    engine.setSayFetcher((word) => {
+      calls += 1;
+      void word;
+      if (calls === 1) {
+        return new Promise((resolve) => {
+          releaseFirst = resolve;
+        });
+      }
+      return Promise.resolve({ kind: 'audio' as const, bytes: mp3Buffer() });
+    });
+
+    const first = engine.speakEntry({ word: 'pumpkin' });
+    await Promise.resolve();
+    const second = await engine.speakEntry({ word: 'witch' });
+    expect(second).toBe('audio');
+    releaseFirst({ kind: 'audio', bytes: mp3Buffer() });
+    expect(await first).toBe('none');
+    expect(rec.sourcesStarted).toBe(1);
+    expect(spoken).toEqual([]);
+  });
+
+  it('a newer speakEntry also silences an older built-in word', async () => {
+    const { ctx, rec } = makeFakeCtx();
+    speechSpy();
+    let release: (b: ArrayBuffer) => void = () => {};
+    let n = 0;
+    const engine = new AudioEngine(() => ctx, () => {
+      n += 1;
+      if (n === 1) {
+        return new Promise<ArrayBuffer>((resolve) => {
+          release = resolve;
+        });
+      }
+      return Promise.resolve(mp3Buffer());
+    });
+    const first = engine.speakEntry({ word: 'cat', audioUrl: '/audio/words/cat.mp3' });
+    await Promise.resolve();
+    expect(await engine.speakEntry({ word: 'dog', audioUrl: '/audio/words/dog.mp3' })).toBe('audio');
+    release(mp3Buffer());
+    expect(await first).toBe('none');
+    expect(rec.sourcesStarted).toBe(1);
+  });
+
+  it('the caller can drop a result with isCurrent (the round moved on)', async () => {
+    const { ctx, rec } = makeFakeCtx();
+    const { spoken } = speechSpy();
+    const engine = new AudioEngine(() => ctx, fakeFetch);
+    engine.setSayFetcher(fetcher().fn);
+    expect(await engine.speakEntry({ word: 'pumpkin' }, { isCurrent: () => false })).toBe('none');
+    expect(rec.sourcesStarted).toBe(0);
+    expect(spoken).toEqual([]);
+  });
+
+  it('quiet mode does not mute the voice', async () => {
+    const { ctx, rec } = makeFakeCtx();
+    const engine = new AudioEngine(() => ctx, fakeFetch);
+    engine.setSayFetcher(fetcher().fn);
+    engine.setQuiet(true);
+    expect(await engine.speakEntry({ word: 'pumpkin' })).toBe('audio');
+    expect(rec.sourcesStarted).toBe(1);
+    expect(rec.gainNodesCreated).toBe(0);
+  });
+
+  it('with no fetcher set, a custom word uses the browser voice as before', async () => {
+    const { ctx } = makeFakeCtx();
+    const { spoken } = speechSpy();
+    const engine = new AudioEngine(() => ctx, fakeFetch);
+    expect(await engine.speakEntry({ word: 'pumpkin' })).toBe('speech');
+    expect(spoken).toEqual(['pumpkin']);
+    engine.setSayFetcher(null);
+    expect(await engine.speakEntry({ word: 'pumpkin' })).toBe('speech');
+  });
+
+  it('keeps at most 50 decoded custom words; the oldest is fetched again', async () => {
+    const { ctx } = makeFakeCtx();
+    const engine = new AudioEngine(() => ctx, fakeFetch);
+    const f = fetcher();
+    engine.setSayFetcher(f.fn);
+    const name = (i: number): string =>
+      String.fromCharCode(97 + (i % 26)) + String.fromCharCode(97 + (Math.floor(i / 26) % 26)) + 'zq';
+    for (let i = 0; i < 51; i += 1) await engine.speakEntry({ word: name(i) });
+    expect(f.words).toHaveLength(51);
+    await engine.speakEntry({ word: name(50) }); // newest: reused
+    expect(f.words).toHaveLength(51);
+    await engine.speakEntry({ word: name(0) }); // oldest: dropped, fetched again
+    expect(f.words).toHaveLength(52);
   });
 });

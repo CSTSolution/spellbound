@@ -32,6 +32,7 @@ export type RequestLog = {
   stopReason?: string;
   providerKind?: string;
   providerStatus?: number;
+  cache?: 'hit' | 'miss' | 'none';
 };
 
 /** Write one request line. Hashes need the token secret; without it they are "none". */
@@ -52,5 +53,6 @@ export function logRequest(logger: Logger, config: Config, r: RequestLog): void 
     stopReason: r.stopReason ?? 'none',
     ...(r.providerKind !== undefined ? { providerKind: r.providerKind } : {}),
     ...(r.providerStatus !== undefined ? { providerStatus: r.providerStatus } : {}),
+    ...(r.cache !== undefined ? { cache: r.cache } : {}),
   });
 }

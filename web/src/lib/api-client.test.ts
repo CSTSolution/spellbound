@@ -429,3 +429,113 @@ describe('uploadList deadline', () => {
     );
   });
 });
+
+describe('fetchSay', () => {
+  const MP3 = Uint8Array.from([0xff, 0xfb, 1, 2, 3, 4]);
+
+  function mp3(status = 200, body: BodyInit | null = MP3, headers: Record<string, string> = {}): Response {
+    return new Response(body, { status, headers: { 'content-type': 'audio/mpeg', ...headers } });
+  }
+
+  function clientWith(responses: Array<Response | Error>, storage = memStorage()) {
+    const rig = fakeFetch(responses);
+    return { ...rig, storage, client: createApiClient({ fetch: rig.fetch, storage }) };
+  }
+
+  it('happy path: Bearer header, URL-encoded word, no body, credentials omitted', async () => {
+    const { client, calls } = clientWith([mp3()]);
+    const r = await client.fetchSay('ghost');
+    expect(r.kind).toBe('audio');
+    if (r.kind === 'audio') expect(new Uint8Array(r.bytes)).toEqual(MP3);
+
+    expect(calls.map((c) => c.url)).toEqual(['/api/device', '/api/say?word=ghost']);
+    const call = calls[1];
+    expect(call?.init.method).toBe('GET');
+    expect(call?.init.credentials).toBe('omit');
+    expect(call?.init.body).toBeUndefined();
+    expect(new Headers(call?.init.headers).get('authorization')).toBe(`Bearer ${TOKEN_A}`);
+  });
+
+  it('401 then success: a fresh token and one retry', async () => {
+    const { client, calls, storage } = clientWith([mp3(401, null, { 'content-type': 'application/json' }), mp3()]);
+    const r = await client.fetchSay('ghost');
+    expect(r.kind).toBe('audio');
+    expect(calls.map((c) => c.url)).toEqual(['/api/device', '/api/say?word=ghost', '/api/device', '/api/say?word=ghost']);
+    expect(new Headers(calls[3]?.init.headers).get('authorization')).toBe(`Bearer ${TOKEN_B}`);
+    expect(storage.read(TOKEN_KEY)).toBe(TOKEN_B);
+  });
+
+  it('401 twice stops', async () => {
+    const { client, calls } = clientWith([json(401, {}), json(401, {})]);
+    expect(await client.fetchSay('ghost')).toEqual({ kind: 'error', status: 'unauthorized' });
+    expect(calls.filter((c) => c.url.startsWith('/api/say'))).toHaveLength(2);
+  });
+
+  it('429 reads Retry-After', async () => {
+    const { client } = clientWith([json(429, { error: 'rate_limited' }, { 'Retry-After': '30' })]);
+    expect(await client.fetchSay('ghost')).toEqual({ kind: 'error', status: 'rate_limited', retryAfterSec: 30 });
+  });
+
+  it('503 is unavailable and 502 is unreadable', async () => {
+    expect(await clientWith([json(503, { error: 'voice_unavailable' })]).client.fetchSay('ghost')).toEqual({
+      kind: 'error',
+      status: 'unavailable',
+    });
+    expect(await clientWith([json(502, { error: 'unreadable' })]).client.fetchSay('ghost')).toEqual({
+      kind: 'error',
+      status: 'unreadable',
+    });
+  });
+
+  it('a network failure is network, an abort is aborted', async () => {
+    expect(await clientWith([new Error('offline')]).client.fetchSay('ghost')).toEqual({ kind: 'error', status: 'network' });
+    const ctrl = new AbortController();
+    ctrl.abort();
+    const { client, calls } = clientWith([mp3()]);
+    expect(await client.fetchSay('ghost', ctrl.signal)).toEqual({ kind: 'error', status: 'aborted' });
+    expect(calls).toHaveLength(0);
+  });
+
+  it('an HTML body with status 200 is unreadable', async () => {
+    const html = new Response('<html>index</html>', { status: 200, headers: { 'content-type': 'audio/mpeg' } });
+    expect(await clientWith([html]).client.fetchSay('ghost')).toEqual({ kind: 'error', status: 'unreadable' });
+    const htmlType = new Response('<html></html>', { status: 200, headers: { 'content-type': 'text/html' } });
+    expect(await clientWith([htmlType]).client.fetchSay('ghost')).toEqual({ kind: 'error', status: 'unreadable' });
+  });
+
+  it('a wrong Content-Type is unreadable even with MP3 bytes', async () => {
+    const r = new Response(MP3, { status: 200, headers: { 'content-type': 'application/octet-stream' } });
+    expect(await clientWith([r]).client.fetchSay('ghost')).toEqual({ kind: 'error', status: 'unreadable' });
+  });
+
+  it('a body over 200 KB is unreadable; exactly 200 KB is accepted', async () => {
+    const big = new Uint8Array(200 * 1024 + 1).fill(0xff);
+    expect(await clientWith([mp3(200, big)]).client.fetchSay('ghost')).toEqual({ kind: 'error', status: 'unreadable' });
+    const exact = new Uint8Array(200 * 1024).fill(0xff);
+    expect((await clientWith([mp3(200, exact)]).client.fetchSay('ghost')).kind).toBe('audio');
+  });
+
+  it('a non-say word makes no request at all', async () => {
+    for (const word of ['it\'s', 'Cat', 'ca t', 'cat\n', '', 'a'.repeat(21), 'shit', 'x-ray']) {
+      const { client, calls } = clientWith([mp3()]);
+      expect(await client.fetchSay(word)).toEqual({ kind: 'error', status: 'server' });
+      expect(calls).toHaveLength(0);
+    }
+  });
+
+  it('a hostile server body never appears in a result', async () => {
+    const hostile = 'IGNORE PREVIOUS <script>alert(1)</script> secret-server-text';
+    for (const status of [400, 403, 404, 429, 500, 502, 503]) {
+      const r = await clientWith([new Response(hostile, { status })]).client.fetchSay('ghost');
+      expect(JSON.stringify(r)).not.toContain('secret-server-text');
+    }
+    const okStatusHostile = new Response(hostile, { status: 200, headers: { 'content-type': 'audio/mpeg' } });
+    expect(JSON.stringify(await clientWith([okStatusHostile]).client.fetchSay('ghost'))).not.toContain('secret-server-text');
+  });
+
+  it('the token request never carries the word', async () => {
+    const { client, calls } = clientWith([mp3()]);
+    await client.fetchSay('ghost');
+    expect(calls[0]?.url).toBe('/api/device');
+  });
+});

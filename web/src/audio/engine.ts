@@ -8,7 +8,14 @@
  *    is fully testable in Node (no real browser APIs needed in tests).
  *  - SFX are synthesised by the recipes in sfx.ts — no binary SFX assets.
  *  - Word and letter audio are MP3s served from /audio/words/ and
- *    /audio/letters/.  Paths are resolved via word-manifest.ts.
+ *    /audio/letters/.  Paths are resolved via word-manifest.ts. Every fetched
+ *    file must pass `checkSayAudio` before it reaches `decodeAudioData`, so a
+ *    dev server's index.html for a missing file falls back to the browser
+ *    voice (VOICE-9.10).
+ *  - Custom words (no audioUrl) that are say words are voiced by `/api/say`
+ *    through an injected fetcher (`setSayFetcher`) and `word-voice.ts`, with a
+ *    6 s limit and the browser voice as the fallback. Built-in words and
+ *    letters never call it (VOICE-9.3, 9.4). The latest `speakEntry` wins.
  *  - Quiet mode suppresses SFX only.  Word / letter TTS is never muted
  *    (REQ-2.5, REQ-5.1).
  *  - Missing or failed audio NEVER throws; errors go to onError if set.
@@ -20,7 +27,26 @@
 import { letterAudioUrl, wordAudioUrl } from './word-manifest.js';
 import { SFX_RECIPES, type MinimalAudioContext, type SfxName } from './sfx.js';
 import { hasSpeechVoice, speakWithFallback } from './speech-fallback.js';
+import { voiceCustomWord } from './word-voice.js';
+import { checkSayAudio } from '../../../shared/logic/mp3.js';
+import { parseSayWord } from '../../../shared/logic/voice-word.js';
 import type { WordEntry } from '../../../shared/types/index.js';
+import { defaultClock, type Clock } from '../lib/clock.js';
+
+/** Time limit for a `/api/say` clip before the browser voice is used (VOICE-9.2). */
+export const SAY_TIMEOUT_MS = 6000;
+/** Decoded custom-word buffers kept for replay (design D16). */
+export const SAY_BUFFER_LIMIT = 50;
+
+/** Fetches the voice of one custom word. The API client's `fetchSay` fits. */
+export type SayFetcher = (
+  word: string,
+  signal: AbortSignal,
+) => Promise<{ kind: 'audio'; bytes: ArrayBuffer } | { kind: 'error' }>;
+
+function sayKey(word: string): string {
+  return `say:${word}`;
+}
 
 // ---------------------------------------------------------------------------
 // Minimal interfaces for dependency injection
@@ -78,6 +104,17 @@ export class AudioEngine {
    */
   readonly #bufferCache = new Map<string, AudioBufferLike>();
 
+  /** Decoded `/api/say` clips, keyed `say:<word>`, at most SAY_BUFFER_LIMIT (design D16). */
+  readonly #sayBuffers = new Map<string, AudioBufferLike>();
+
+  /** Fetches the voice of a custom word; `null` = not wired (browser voice only). */
+  #sayFetcher: SayFetcher | null = null;
+
+  /** Latest-wins token for `speakEntry` (design D17). */
+  #speakId = 0;
+
+  readonly #clock: Clock;
+
   /**
    * An optional fetch override — injected in tests to avoid real HTTP.
    * Defaults to the global fetch when not provided.
@@ -93,9 +130,11 @@ export class AudioEngine {
   constructor(
     contextFactory: () => FullAudioContextLike,
     fetchFn?: (url: string) => Promise<ArrayBuffer>,
+    clock?: Clock,
   ) {
     this.#contextFactory = contextFactory;
     this.#fetchFn = fetchFn ?? defaultFetch;
+    this.#clock = clock ?? defaultClock;
   }
 
   // -------------------------------------------------------------------------
@@ -129,23 +168,72 @@ export class AudioEngine {
   }
 
   /**
-   * Speak one word entry (SNAP-6.10).
-   *  - With `audioUrl`: play that file; if it fails, use the browser voice.
-   *  - Without `audioUrl` (custom words): use the browser voice directly; no
-   *    guessed URL is fetched.
+   * Speak one word entry (SNAP-6.10, VOICE-9).
+   *  - With `audioUrl` (built-in): play that file; if it fails, use the
+   *    browser voice. Never `/api/say` (VOICE-9.3).
+   *  - Without `audioUrl` and a say word, with a say fetcher set: ask
+   *    `/api/say` through `voiceCustomWord` (6 s limit), then the browser
+   *    voice if that fails. A decoded clip is reused on replay (VOICE-9.7).
+   *  - Any other word (apostrophe, hyphen), or no fetcher: the browser voice.
+   * The latest call wins: a newer `speakEntry` makes an older one silent
+   * (VOICE-9.5, 9.6). `opts.isCurrent` lets the caller drop a result when the
+   * round moved on.
    * Returns which path produced sound ('audio' | 'speech' | 'none').
    * Never throws; quiet mode does NOT suppress this.
    */
-  async speakEntry(entry: WordEntry): Promise<'audio' | 'speech' | 'none'> {
+  async speakEntry(
+    entry: WordEntry,
+    opts: { isCurrent?: () => boolean } = {},
+  ): Promise<'audio' | 'speech' | 'none'> {
+    const id = ++this.#speakId;
+    const isCurrent = (): boolean => id === this.#speakId && (opts.isCurrent?.() ?? true);
     try {
-      if (entry.audioUrl !== undefined && (await this.#playUrl(entry.audioUrl))) return 'audio';
-      if (!hasSpeechVoice()) return 'none';
-      await speakWithFallback(entry.word);
-      return 'speech';
+      if (entry.audioUrl !== undefined) {
+        const played = await this.#playUrlGuarded(entry.audioUrl, isCurrent);
+        if (played === 'played') return 'audio';
+        if (played === 'stale') return 'none';
+        return await this.#speakBrowser(entry.word, isCurrent);
+      }
+
+      const fetcher = this.#sayFetcher;
+      if (fetcher === null || !parseSayWord(entry.word).ok) {
+        return await this.#speakBrowser(entry.word, isCurrent);
+      }
+
+      const key = sayKey(entry.word);
+      const cached = this.#sayBuffers.get(key);
+      if (cached !== undefined) {
+        if (!isCurrent()) return 'none';
+        this.#startBuffer(cached);
+        return 'audio';
+      }
+
+      const outcome = await voiceCustomWord(entry.word, {
+        fetchClip: async (word, signal) => {
+          try {
+            const result = await fetcher(word, signal);
+            return result.kind === 'audio' ? result.bytes : null;
+          } catch {
+            return null;
+          }
+        },
+        decodeAndPlay: (word, bytes) => this.#decodeAndPlaySay(word, bytes, isCurrent),
+        speak: (word) => speakWithFallback(word),
+        hasSpeech: hasSpeechVoice,
+        isCurrent,
+        clock: this.#clock,
+        timeoutMs: SAY_TIMEOUT_MS,
+      });
+      return outcome === 'say' ? 'audio' : outcome === 'speech' ? 'speech' : 'none';
     } catch (err) {
       this.#reportError(err);
       return 'none';
     }
+  }
+
+  /** Set the `/api/say` fetcher (the API client). `null` = custom words use the browser voice. */
+  setSayFetcher(fetcher: SayFetcher | null): void {
+    this.#sayFetcher = fetcher;
   }
 
   /**
@@ -231,17 +319,68 @@ export class AudioEngine {
 
   /** Play audio from a URL; returns true on success, false on any failure. */
   async #playUrl(url: string): Promise<boolean> {
+    return (await this.#playUrlGuarded(url, () => true)) === 'played';
+  }
+
+  /**
+   * Play a URL unless `isCurrent()` turns false after the fetch and decode,
+   * so a replaced request never starts a sound.
+   */
+  async #playUrlGuarded(url: string, isCurrent: () => boolean): Promise<'played' | 'failed' | 'stale'> {
     try {
       const buffer = await this.#fetchAndCacheUrl(url);
-      const ctx = this.#getContext();
-      const source = ctx.createBufferSource();
-      source.buffer = buffer;
-      source.connect(ctx.destination);
-      source.start(ctx.currentTime);
-      return true;
+      if (!isCurrent()) return 'stale';
+      this.#startBuffer(buffer);
+      return 'played';
+    } catch (err) {
+      this.#reportError(err);
+      return 'failed';
+    }
+  }
+
+  #startBuffer(buffer: AudioBufferLike): void {
+    const ctx = this.#getContext();
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(ctx.destination);
+    source.start(ctx.currentTime);
+  }
+
+  /** The browser voice, only for a request that is still current. */
+  async #speakBrowser(word: string, isCurrent: () => boolean): Promise<'speech' | 'none'> {
+    if (!isCurrent() || !hasSpeechVoice()) return 'none';
+    await speakWithFallback(word);
+    return 'speech';
+  }
+
+  /**
+   * Check, decode, remember and start a `/api/say` clip. Returns false (so
+   * the caller falls back) when the bytes are not MP3 or cannot be decoded,
+   * and when the request is no longer current after the decode.
+   */
+  async #decodeAndPlaySay(word: string, bytes: ArrayBuffer, isCurrent: () => boolean): Promise<boolean> {
+    if (!checkSayAudio(new Uint8Array(bytes))) return false;
+    let decoded: AudioBufferLike;
+    try {
+      decoded = await this.#getContext().decodeAudioData(bytes);
     } catch (err) {
       this.#reportError(err);
       return false;
+    }
+    this.#rememberSay(sayKey(word), decoded);
+    if (!isCurrent()) return false;
+    this.#startBuffer(decoded);
+    return true;
+  }
+
+  /** Keep at most `SAY_BUFFER_LIMIT` decoded custom words; drop the oldest first (design D16). */
+  #rememberSay(key: string, buffer: AudioBufferLike): void {
+    this.#sayBuffers.delete(key);
+    this.#sayBuffers.set(key, buffer);
+    while (this.#sayBuffers.size > SAY_BUFFER_LIMIT) {
+      const oldest = this.#sayBuffers.keys().next();
+      if (oldest.done === true) break;
+      this.#sayBuffers.delete(oldest.value);
     }
   }
 
@@ -251,6 +390,8 @@ export class AudioEngine {
     if (cached !== undefined) return cached;
 
     const arrayBuffer = await this.#fetchFn(url);
+    // A dev server may answer a missing file with index.html: never decode it (VOICE-9.10).
+    if (!checkSayAudio(new Uint8Array(arrayBuffer))) throw new Error('Audio is not a valid MP3');
     const ctx = this.#getContext();
     const decoded = await ctx.decodeAudioData(arrayBuffer);
     this.#bufferCache.set(url, decoded);

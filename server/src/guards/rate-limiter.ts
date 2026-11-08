@@ -44,6 +44,22 @@ export function ipRules(limits: Limits): Rule[] {
   ];
 }
 
+/** /api/say rules per device: separate keys and limits from the photo route (VOICE-4.5). */
+export function sayDeviceRules(limits: Limits): Rule[] {
+  return [
+    { windowMs: MINUTE_MS, max: limits.sayDevicePerMin },
+    { windowMs: DAY_MS, max: limits.sayDevicePerDay },
+  ];
+}
+
+/** /api/say rules per client IP. */
+export function sayIpRules(limits: Limits): Rule[] {
+  return [
+    { windowMs: MINUTE_MS, max: limits.sayIpPerMin },
+    { windowMs: DAY_MS, max: limits.sayIpPerDay },
+  ];
+}
+
 /** Rules for POST /api/device (token minting), per client IP. */
 export function mintRules(limits: Limits): Rule[] {
   return [

@@ -223,3 +223,23 @@ How Kiro was used while building Spellbound. This feeds the submission write-up,
 - **Fix (Kiro, spec first):** the gate now guards the whole grown-ups area, before any of its content is created, and "Snap a list" no longer asks twice. Leaving the area resets the gate. Kiro also updated SNAP-1.2, 1.7 and 1.8, the snap-a-list design and the parent-view notes to match.
 - **Result:** type-check clean, **893 tests pass**, build OK.
 - **Browser check:** Grown-ups shows "Grown-ups only" first, with nothing else loaded. The sum alternative (14 + 17) opens the area. "Snap a list" goes straight to the photo screen. No console errors.
+
+## 2026-11-08: feature spec `voice` (one voice for every word)
+- **Spec first:** Kiro wrote `.kiro/specs/voice/` (requirements `VOICE-n.m`, design with properties P1–P11 and a 23-case red-team table, 26 tasks). It first read the guard rules and mapped each one to the new endpoint.
+- **Pre-voiced clips:**
+  - `npm run voice:generate` runs Kokoro-82M (`af_heart`, speed 0.9) locally, with no API key and no network: 100 word clips and 26 letter clips, 1 MB in total, committed.
+  - A manifest makes re-runs idempotent, and a pure plan function decides what to make and delete. A test fails if any word or letter has no clip.
+  - A new hook, added by hand because agents cannot edit `.kiro/hooks`, regenerates clips when `shared/packs/built-in.ts` is saved.
+- **`GET /api/say?word=` for custom words, under the CST guard rules:**
+  - Gate: device token, kill switches, exactly one letters-only word, blocklist, separate rate limits, and a daily cap on syntheses.
+  - Disk cache built only from validated words, one worker call at a time, in-flight sharing, and a short queue.
+  - Output check on the MP3 bytes before anything is sent or cached.
+  - The word itself is never logged, since a parent's list may contain a name.
+  - The worker listens on 127.0.0.1 only. Layers 2 and 3 do not apply (no language model, letters only), and that exception is recorded in `tech.md`.
+- **Client:** built-in words use static files and never call the API. Custom words try `/api/say`, then fall back to the browser voice on failure or after 6 s. A late result never plays over the next word.
+- **Checks:**
+  - Type-check clean, **1,079 tests pass** three times, 21 Python tests pass, build OK. All 23 red-team cases are covered, with a fake worker.
+  - Round trip through Whisper: 86 of 126 clips matched exactly. The rest are Whisper's limits on lone words (it often adds "a"). The flagged words' phonemes are all correct; a human listening check is still open.
+  - Live run (real worker, no Anthropic key): first word 2.3 s including the model load, 1 ms from cache. Ten hostile inputs (`<script>`, path traversal, look-alike letters, a sentence) got 400, then 429 from the strike block after five, with no files created. No token got 401. The word appeared 0 times in the log.
+  - Browser: `cat.mp3` for built-in words with no API call; "ghost" through `/api/say`, including a new token and retry after an old token was rejected; replay with no new request; worker stopped gives a generic 503, and the round carried on using the browser voice.
+- **Open:** task 26's deployment part (worker on the VPS under a 1 GB memory limit, on 127.0.0.1, restarted on failure).

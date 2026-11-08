@@ -40,6 +40,18 @@ describe('uploadErrorMessage', () => {
   });
 });
 
+describe('privacy notice', () => {
+  it('keeps the photo sentences of SNAP-2.2 and ends with the voice sentence of VOICE-9.11', () => {
+    expect(MSG.privacy).toContain('Only take a photo of the word list. Do not include names or faces.');
+    expect(MSG.privacy).toContain(
+      'The photo is sent to our server and to an AI service to read the words. It is not saved.',
+    );
+    expect(
+      MSG.privacy.endsWith('The words are also sent to our server to make the voice. Please do not put names in lists.'),
+    ).toBe(true);
+  });
+});
+
 describe('busy messages', () => {
   it('are the three fixed lines, at 8 s and 20 s', () => {
     expect(MSG.busy).toBe('The ghost is reading your list…');

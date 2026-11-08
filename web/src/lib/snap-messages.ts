@@ -28,7 +28,8 @@ export const MSG = {
   packLimit: 'You have 20 lists. Please delete a list first.',
   privacy:
     'Only take a photo of the word list. Do not include names or faces. ' +
-    'The photo is sent to our server and to an AI service to read the words. It is not saved.',
+    'The photo is sent to our server and to an AI service to read the words. It is not saved. ' +
+    'The words are also sent to our server to make the voice. Please do not put names in lists.',
 } as const;
 
 /** When the busy line changes, in ms after the busy screen appears. */
