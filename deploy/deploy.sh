@@ -45,7 +45,7 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
 # Run one remote command; print its output without [auth] lines and CRs.
-rrun() { "$OVH_DIR/ovh.sh" run "$1" | tr -d '\r' | sed '/^\[auth\]/d'; }
+rrun() { "$OVH_DIR/ovh.sh" run "$1" | tr -d '\r' | sed -e '/^\[auth\]/d' -e '/^$/d'; }
 
 # Run a remote command and require it to finish with the marker (do not trust exit codes through the helper).
 rok() {

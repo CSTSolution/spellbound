@@ -54,7 +54,7 @@ umask 077
 WORK="$(mktemp -d)"
 STAGED=0
 
-rrun() { "$OVH_DIR/ovh.sh" run "$1" | tr -d '\r' | sed '/^\[auth\]/d'; }
+rrun() { "$OVH_DIR/ovh.sh" run "$1" | tr -d '\r' | sed -e '/^\[auth\]/d' -e '/^$/d'; }
 
 cleanup() {
   rm -P -f "$WORK/key" 2>/dev/null || rm -f "$WORK/key"

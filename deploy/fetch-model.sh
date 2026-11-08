@@ -38,7 +38,7 @@ APP_DIR=/home/ubuntu/apps/spellbound
 [ -f "$OVH_DIR/ovh.sh" ] || die "ovh.sh not found in OVH_DIR (set OVH_DIR to the control folder)"
 OVH_DIR="$(cd "$OVH_DIR" && pwd)"
 
-rrun() { "$OVH_DIR/ovh.sh" run "$1" | tr -d '\r' | sed '/^\[auth\]/d'; }
+rrun() { "$OVH_DIR/ovh.sh" run "$1" | tr -d '\r' | sed -e '/^\[auth\]/d' -e '/^$/d'; }
 
 echo "==> copying the two files (this can take a minute)"
 out="$(rrun "cd $APP_DIR && mkdir -p models && sudo cp $SRC/$ONNX_NAME models/$ONNX_NAME.part && sudo cp $SRC/$VOICES_NAME models/$VOICES_NAME.part && sudo chown 1000:1000 models/$ONNX_NAME.part models/$VOICES_NAME.part && echo __OK__" || true)"
