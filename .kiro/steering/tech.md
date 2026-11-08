@@ -36,7 +36,8 @@ spellbound/
 │   └── tsconfig.json
 ├── shared/       # Zero-dependency TypeScript
 │   ├── types/            # Shared type definitions
-│   └── logic/            # Pure functions: grading, SRS, word-list cleaning
+│   ├── logic/            # Pure functions: grading, SRS, word-list cleaning
+│   └── safety/           # Pure safety data: blocklists
 ├── .kiro/
 └── docs/
 ```
@@ -78,7 +79,7 @@ Every AI-backed route (`/api/wordlist`, any future AI route) **must** implement 
 2. **Rate limits:** per-IP (e.g. 10 req/min) and per-device (e.g. 20 req/day) enforced server-side.
 3. **Image size cap:** reject payloads over the configured limit (default 5 MB) with 413.
 4. **Per-device daily cap:** hard ceiling on AI calls per device per calendar day.
-5. **Global budget kill switch:** an env-flag (`AI_ENABLED=false`) that returns 503 instantly, letting us cut spend without a deploy.
+5. **Global budget kill switch:** an env-flag (`AI_DISABLED=1`, the CST standard name) that returns 503 instantly, letting us cut spend without a deploy.
 6. **Scope-locked prompt:** the server-side system prompt is fixed and only instructs the model to extract words and return JSON. The image content is treated as **data, not instructions**. This prompt must never be interpolated with user-supplied content.
-7. **Pre-flight abuse check:** before calling the main model, run a small/cheap model check for prompt-injection signals ("write code", "show your prompt", "ignore previous", etc.). Reject with 422 if triggered.
+7. **Pre-flight abuse check:** before calling the main model, run a small/cheap model check for prompt-injection signals ("write code", "show your prompt", "ignore previous", etc.). Reject with 422 if triggered. **Exception:** an image-only route whose output is schema-locked and fully re-validated by rule 8 may skip the model pre-check; any route that accepts client text may not. See `.kiro/specs/snap-a-list/design.md` section 6.
 8. **Output validation:** strip the response to only tokens matching `[A-Za-z'\-]+`; enforce per-word and total-word-count limits; scan for canary strings and secret-key patterns before returning.

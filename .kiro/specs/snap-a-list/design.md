@@ -235,7 +235,7 @@ export function buildRequest(image: { mediaType: string; base64: string }, canar
 - No `tools`, no `tool_choice`, no `temperature`, `top_p` or `top_k`. `scopedSystem` appends the standard rules, the refusal marker and the canary line. The fixed instruction lives in the system prompt; the user turn is the image block and one short fixed text block.
 - The only variable data is the image bytes and the media type taken from the sniffer, never from the client. `wrapUser` is not used: it takes a string and no client text exists.
 - The word pattern, the length limit and the 40-word cap are **not** in the schema sent. They exist only in layer 4 (`STRICT_WORD_RE`, `MAX_WORDS` from `shared/logic/word-list.ts`). The schema still helps the model give `{words: [...]}`, but nothing relies on it.
-- `buildRequest` returns a plain object type owned by us, so the SDK is not imported here. `anthropic-client.ts` passes it to `messages.create`. If the pinned SDK's types do not yet include `thinking`/`output_config`, the one cast (`as unknown as <SDK param type>`) lives in that file only; no `any`.
+- `buildRequest` returns a plain object type owned by us, so the SDK is not imported here. `anthropic-client.ts` passes it to `messages.create`. The pinned SDK is `@anthropic-ai/sdk` 1.3.0 (1.x); its types must be read from `node_modules/@anthropic-ai/sdk` after install, not assumed. If its types do not include `thinking`/`output_config`, the one cast (`as unknown as <SDK param type>`) lives in that file only; no `any`.
 
 ### 3.9 Layer 4: `validateModelOutput`
 
@@ -457,7 +457,7 @@ Each red-team test uses a fake clock and a fresh app, so tests are order-indepen
 
 1. Run `npm run typecheck && npm test` after each phase and send failures back (I cannot run them).
 2. Confirm the price variables for the model and a sensible `AI_DAILY_BUDGET_USD`. (The earlier question about the provider's schema and `temperature` rules is closed: the design sends a minimal schema and no sampling parameters.)
-3. Pin an `@anthropic-ai/sdk` version whose types know `thinking: {type:'disabled'}` and `output_config`; if the types lag, the single cast in `anthropic-client.ts` is acceptable.
+3. `@anthropic-ai/sdk` is pinned to 1.3.0 (1.x). After install, read its types from `node_modules/@anthropic-ai/sdk` to see whether they know `thinking: {type:'disabled'}` and `output_config`; if the types lag, the single cast in `anthropic-client.ts` is acceptable.
 4. Review the kid-safety blocklist words (task 5).
 5. Confirm `server/data/` is created by the server on first write and is gitignored.
 6. Confirm the audio engine fallback for custom words (SNAP-6.10), or schedule `/api/say`.

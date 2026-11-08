@@ -36,6 +36,8 @@ export type WordPack = {
   ageRange: { min: number; max: number };
   /** The words in this pack. */
   words: WordEntry[];
+  /** Where the pack came from. Absent means built-in. */
+  kind?: 'built-in' | 'custom';
 };
 
 /** The result of grading one attempt. */

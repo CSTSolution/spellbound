@@ -2,12 +2,16 @@
   "name": "spellbound",
   "private": true,
   "type": "module",
+  "workspaces": [
+    "server"
+  ],
   "scripts": {
     "dev": "vite web",
+    "dev:server": "node --env-file=.env --import tsx server/src/index.ts",
     "build": "vite build web",
     "preview": "vite preview web",
     "test": "vitest --run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit && tsc --noEmit -p server/tsconfig.json"
   },
   "devDependencies": {
     "typescript": "5.7.2",

@@ -2,8 +2,8 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   test: {
-    // Run tests in shared/ and web/src/
-    include: ['shared/**/*.test.ts', 'web/src/**/*.test.ts'],
+    // Run tests in shared/, web/src/ and server/src/
+    include: ['shared/**/*.test.ts', 'web/src/**/*.test.ts', 'server/src/**/*.test.ts'],
 
     // Default environment for shared/ logic tests (no DOM needed).
     // UI component tests override this with:

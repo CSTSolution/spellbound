@@ -10,7 +10,7 @@ Rules for every task: TypeScript strict, no `any`, named exports only, `kebab-ca
 
 ## Phase 0 — Steering and housekeeping
 
-- [ ] **1. Record the layer 3 exception in `tech.md`** (decision and amendment approved by Son, 2026-11-08)
+- [x] **1. Record the layer 3 exception in `tech.md`** (decision and amendment approved by Son, 2026-11-08)
   Add to `.kiro/steering/tech.md`, under rule 7, one sentence: image-only routes with schema-locked output and layer 4 re-validation may skip the model pre-check; any route that accepts client text may not. Link to `.kiro/specs/snap-a-list/design.md` section 6. Also add `safety/` (pure blocklists and safety data) under `shared/` in the folder layout of `tech.md`.
   → Refs: SNAP-11.0 to SNAP-11.3.
 
@@ -18,16 +18,16 @@ Rules for every task: TypeScript strict, no `any`, named exports only, `kebab-ca
 
 ## Phase 1 — Shared logic (pure, in `shared/`)
 
-- [ ] **2. Add `kind` to `WordPack`**
+- [x] **2. Add `kind` to `WordPack`**
   In `shared/types/index.ts` add `kind?: 'built-in' | 'custom'` (absent = built-in). No other type change.
   → Refs: SNAP-6.1, SNAP-6.3.
 
-- [ ] **3. Implement `shared/safety/blocklist.ts`**
+- [x] **3. Implement `shared/safety/blocklist.ts`**
   Create `shared/safety/blocklist.ts` with a readonly lowercase `KID_BLOCKLIST` (a short list of clearly offensive English words; the agent drafts it, task 5 is the human review) and `isBlocked(word)`: compare after removing apostrophes and hyphens and lowercasing; exact match only (no substring match).
   Tests `shared/safety/blocklist.test.ts`: every entry is non-empty lowercase letters; no duplicates; exact match, case, extra hyphens/apostrophes; innocent words that contain a blocked word as a substring are not blocked.
   → Refs: SNAP-12.4, SNAP-14.3. Properties: P-FIN-2 (together with task 4).
 
-- [ ] **4. Implement `word-list.ts` (`finaliseWords`)**
+- [x] **4. Implement `word-list.ts` (`finaliseWords`)**
   Create `shared/logic/word-list.ts`: `finaliseWords(raw: string[]): string[]` = `clean()` from `word-clean.ts` → drop `isBlocked` (imported from `../safety/blocklist`) → `slice(0, MAX_WORDS)`. Export `MAX_WORDS = 40` and `STRICT_WORD_RE = /^[a-z][a-z'-]{0,19}$/`.
   Tests `word-list.test.ts` (fast-check): P-FIN-1, P-FIN-2, P-FIN-3, plus unit tests for a 500-word input and an empty input.
   → Refs: SNAP-12.4.
@@ -35,13 +35,14 @@ Rules for every task: TypeScript strict, no `any`, named exports only, `kebab-ca
 - [ ] **5. Human checkpoint: kid-safety blocklist**
   The human reviews and edits the list in `shared/safety/blocklist.ts` (short, clearly offensive words unsuitable for ages 6–10; Vietnamese-romanised terms may be added). The agent's draft is a starting point only; the final list is the product owner's.
   → Refs: SNAP-14.3.
+  **Draft for review** (`KID_BLOCKLIST` in `shared/safety/blocklist.ts`, 17 entries): fuck, fucker, fucking, shit, shitty, bitch, bastard, asshole, cunt, pussy, slut, whore, nigger, nigga, faggot, retard, porn. Add or remove words as you see fit, including Vietnamese-romanised terms; the tests adapt automatically.
 
-- [ ] **6. Implement `review-list.ts`**
+- [x] **6. Implement `review-list.ts`**
   Create `shared/logic/review-list.ts` with `addWord`, `editWord`, `removeWord`, each returning `{ list, status }` (`ok | empty | duplicate | full | out_of_range`) and using `clean()` and `isCleanWord`. A rejected change returns the input list unchanged.
   Tests `review-list.test.ts` (fast-check): P-REV-1, P-REV-2; unit tests for each status.
   → Refs: SNAP-5.2, SNAP-5.3, SNAP-5.4.
 
-- [ ] **7. Implement `image-fit.ts`**
+- [x] **7. Implement `image-fit.ts`**
   Create `shared/logic/image-fit.ts` with `fitWithin(w, h, max)` as in `design.md` 4.2.
   Tests `image-fit.test.ts` (fast-check): P-FIT-1; unit tests for 4000×3000, 1600×1600, 800×600, 1×5000.
   → Refs: SNAP-2.3.
@@ -51,20 +52,21 @@ Rules for every task: TypeScript strict, no `any`, named exports only, `kebab-ca
 ## Phase 2 — Server scaffold
 
 - [ ] **8. Server package, config files and test wiring**
-  Create `server/package.json` (private, `type: module`) and `server/tsconfig.json` (`strict: true`, `allowJs: true`, `checkJs: false`, `resolveJsonModule: true`, includes `src`, `vendor`, and `../shared`). Add pinned dependencies `hono`, `@hono/node-server`, `@anthropic-ai/sdk` and dev dependency `tsx` (exact versions; mention them in the PR description as the tech.md rule requires). Add root scripts `dev:server` (`node --env-file=.env --import tsx server/src/index.ts`) and keep `test`/`typecheck`. Add `'server/src/**/*.test.ts'` to `include` in the root `vitest.config.ts`. Create `server/.env.example` listing every variable in `design.md` 3.2 with empty values. Make sure `.env` and `server/data/` are in `.gitignore` (add them if not). Make sure the root `tsconfig.json` typecheck covers `server/`.
+  Create `server/package.json` (private, `type: module`) and `server/tsconfig.json` (`strict: true`, `allowJs: true`, `checkJs: false`, `resolveJsonModule: true`, includes `src`, `vendor`, and `../shared`). Add pinned dependencies `hono` 4.13.13, `@hono/node-server` 2.1.5, `@anthropic-ai/sdk` 1.3.0 and dev dependencies `tsx` 4.23.15, `@types/node` 22.20.5 (exact versions; the SDK is 1.x, so read its types from `node_modules/@anthropic-ai/sdk` after install rather than assuming them; mention them in the PR description as the tech.md rule requires). Add root scripts `dev:server` (`node --env-file=.env --import tsx server/src/index.ts`) and keep `test`/`typecheck`. Add `'server/src/**/*.test.ts'` to `include` in the root `vitest.config.ts`. Create `server/.env.example` listing every variable in `design.md` 3.2 with empty values. Make sure `.env` and `server/data/` are in `.gitignore` (add them if not). Make sure the root `tsconfig.json` typecheck covers `server/`.
   → Refs: SNAP-10.6, SNAP-15.
+  **Status (partly done):** everything except `server/.env.example`, which the agent could not write (a permission rule blocks `.env*` paths). The human creates it from the variable list in `design.md` 3.2 plus the `LIMIT_*` names in `server/src/config.ts`. Setup choices: root `package.json` has `"workspaces": ["server"]` (run `npm install` once at the root to update the lockfile); `typecheck` is `tsc --noEmit && tsc --noEmit -p server/tsconfig.json`; `dev:server` was added. Dependency versions are now pinned in `server/package.json` to current releases at least two weeks old: `@anthropic-ai/sdk` 1.3.0, `hono` 4.13.13, `@hono/node-server` 2.1.5, `tsx` 4.23.15, `@types/node` 22.20.5. The SDK is 1.x: after `npm install`, read its types from `node_modules/@anthropic-ai/sdk` before task 22 rather than assuming them.
 
-- [ ] **9. `config.ts`**
+- [x] **9. `config.ts`**
   Implement `parseConfig(env): Config` (pure) with the rules in `design.md` 3.2: fail-closed flags `aiAvailable` and `tokensAvailable`, numeric parsing with safe defaults, limit overrides.
   Tests `config.test.ts`: missing key, missing secret, short secret, `AI_DISABLED=1`, bad budget number, missing prices, overrides; none of them throws. Property: for any env object of strings, `parseConfig` never throws and never marks AI available unless key, budget and both prices are valid. `BUDGET_FILE` defaults to `server/data/budget.json`.
   → Refs: SNAP-8.5, SNAP-9.1, SNAP-9.10.
 
-- [ ] **10. `log.ts`**
+- [x] **10. `log.ts`**
   Implement the `Logger` interface, a JSON-line logger, `redact()` (key patterns and configured secrets), and `hashId(secret, label, value)` for `deviceHash` and `ipHash`.
   Tests `log.test.ts`: P-LOG-1 pieces: redact removes the test key, secret, token; hashes are 12 hex chars and stable; raw IP never appears.
   → Refs: SNAP-13.1, SNAP-13.2.
 
-- [ ] **11. Typed wrapper `guards/vendor.ts`**
+- [x] **11. Typed wrapper `guards/vendor.ts`**
   Re-export `scopedSystem`, `newCanary`, `checkOutput`, `REFUSAL_MARKER` from `../../vendor/ai-endpoint-guard/guard.mjs` with explicit TypeScript signatures. Do not edit the vendored files.
   Tests `vendor.test.ts`: `scopedSystem` output contains the canary and the refusal marker; `newCanary` values differ; `checkOutput` basic cases (canary, key, code, ok).
   → Refs: SNAP-10.1, SNAP-12.2.
@@ -128,7 +130,7 @@ Rules for every task: TypeScript strict, no `any`, named exports only, `kebab-ca
 ## Phase 4 — Server routes and red-team
 
 - [ ] **22. `ai/anthropic-client.ts`**
-  The only file that imports `@anthropic-ai/sdk`. Export an `AnthropicLike` interface (`messages.create(args): Promise<ProviderResponse>`), a `ProviderError { kind: 'rate_limited' | 'status' | 'connection' | 'unknown'; status?: number }` class (no message, headers or body), and `createAnthropicClient(apiKey)`. It builds the official SDK client with `timeout: 30_000` and `maxRetries: 0`, calls `messages.create`, and catches typed SDK errors most specific first: `RateLimitError`, then `APIStatusError`, then `APIConnectionError`, then anything else, throwing a `ProviderError`. Details are logged by the route as kind and status only. Read the key from the argument only (passed in by `index.ts`). Pin an SDK version whose types include `thinking` and `output_config`; if they lag, use one `as unknown as` cast in this file (no `any`). No test imports this file.
+  The only file that imports `@anthropic-ai/sdk`. Export an `AnthropicLike` interface (`messages.create(args): Promise<ProviderResponse>`), a `ProviderError { kind: 'rate_limited' | 'status' | 'connection' | 'unknown'; status?: number }` class (no message, headers or body), and `createAnthropicClient(apiKey)`. It builds the official SDK client with `timeout: 30_000` and `maxRetries: 0`, calls `messages.create`, and catches typed SDK errors most specific first: `RateLimitError`, then `APIStatusError`, then `APIConnectionError`, then anything else, throwing a `ProviderError`. Details are logged by the route as kind and status only. Read the key from the argument only (passed in by `index.ts`). The pinned SDK is 1.3.0 (1.x); read its types from `node_modules/@anthropic-ai/sdk` after install rather than assuming them, and check whether they include `thinking` and `output_config`; if they lag, use one `as unknown as` cast in this file (no `any`). No test imports this file.
   → Refs: SNAP-10.6, SNAP-12.7, SNAP-15.3.
 
 - [ ] **23. `POST /api/device` and `createApp`**
