@@ -3,19 +3,22 @@
  *
  * Holds the "Snap a list" entry (it is not on the toy screen, SNAP-1.1),
  * the list of saved custom packs with Delete (after a confirmation,
- * SNAP-6.9), and "Back to the toy". "Snap a list" mounts SnapListScreen in
- * place; leaving the parent area tears everything down, so the parent gate
- * resets (SNAP-1.7).
+ * SNAP-6.9), and "Back to the toy". The parent gate is shown once on entry,
+ * before any other content is created (SNAP-1.2, bugfix grown-ups-gate).
+ * "Snap a list" then mounts SnapListScreen in place with no second gate;
+ * leaving the parent area tears everything down, so the gate resets
+ * (SNAP-1.7).
  *
  * The Progress section (parent-view) sits between the actions and the lists.
  *
  * Pack titles come from storage and are written with setText only (SNAP-7.1).
  *
- * Refs: SNAP-1.1, SNAP-1.7, SNAP-6.9; design 4.4.
+ * Refs: SNAP-1.1, SNAP-1.2, SNAP-1.7, SNAP-6.9; design 4.4.
  */
 
 import type { CustomPackStore } from '../lib/custom-packs.js';
 import { setText, textEl } from '../lib/dom-text.js';
+import { createParentGate, type ParentGateHandle } from '../components/ParentGate.js';
 import { PROGRESS_MSG, mountProgressSection, type ProgressSectionDeps } from './ProgressSection.js';
 
 export type ParentScreenDeps = {
@@ -25,6 +28,11 @@ export type ParentScreenDeps = {
   /** Dependencies of the Progress section (parent-view). */
   progress: ProgressSectionDeps;
   onBack: () => void;
+  /** Used by the parent gate bar (reduced motion). */
+  reducedMotion: () => boolean;
+  /** Injected for tests; defaults are Date.now and Math.random. */
+  now?: () => number;
+  random?: () => number;
   confirm?: (message: string) => boolean;
 };
 
@@ -49,6 +57,30 @@ export function mountParentScreen(container: HTMLElement, deps: ParentScreenDeps
   let snapTeardown: (() => void) | null = null;
   let unsubPacks: (() => void) | null = null;
   let progressTeardown: (() => void) | null = null;
+  let gate: ParentGateHandle | null = null;
+
+  function closeGate(): void {
+    gate?.destroy();
+    gate = null;
+  }
+
+  /** The gate is the first and only thing created on entry (SNAP-1.2). */
+  function showGate(): void {
+    const handle = createParentGate({
+      onPass: () => showHome(),
+      reducedMotion: deps.reducedMotion,
+      ...(deps.random !== undefined ? { rng: deps.random } : {}),
+      ...(deps.now !== undefined ? { now: deps.now } : {}),
+    });
+    const back = textEl('button', 'big-btn', 'Back to the toy');
+    back.type = 'button';
+    back.addEventListener('click', () => deps.onBack());
+    const actions = document.createElement('div');
+    actions.className = 'panel-actions';
+    actions.append(back);
+    card.replaceChildren(handle.element, actions);
+    gate = handle;
+  }
 
   function closeSnap(): void {
     snapTeardown?.();
@@ -65,6 +97,7 @@ export function mountParentScreen(container: HTMLElement, deps: ParentScreenDeps
   }
 
   function showHome(): void {
+    closeGate();
     closeSnap();
     closeProgress();
     unsubPacks?.();
@@ -148,9 +181,10 @@ export function mountParentScreen(container: HTMLElement, deps: ParentScreenDeps
     snapTeardown = deps.mountSnap(card, showHome);
   }
 
-  showHome();
+  showGate();
 
   return () => {
+    closeGate();
     closeSnap();
     closeProgress();
     unsubPacks?.();

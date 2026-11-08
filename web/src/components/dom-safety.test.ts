@@ -7,7 +7,7 @@
  * Refs: SNAP-7.1, SNAP-7.2; design section 5.
  */
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as fc from 'fast-check';
 import type { WordPack } from '../../../shared/types/index.js';
 import { createWordReview } from './WordReview.js';
@@ -30,6 +30,7 @@ const hostileArb = fc.oneof(fc.constantFrom(...HOSTILE), fc.string(), fc.string(
 const DANGEROUS = 'img, script, svg, iframe, b, object, embed, a';
 
 afterEach(() => {
+  vi.useRealTimers();
   document.body.innerHTML = '';
 });
 
@@ -98,6 +99,7 @@ describe('P-DOM-1: hostile text renders as text only', () => {
   });
 
   it('parent area: hostile titles in the list and the delete label are text only', () => {
+    vi.useFakeTimers();
     for (const title of HOSTILE) {
       const root = document.createElement('div');
       document.body.appendChild(root);
@@ -116,8 +118,12 @@ describe('P-DOM-1: hostile text renders as text only', () => {
           confirm: () => true,
         },
         onBack: () => undefined,
+        reducedMotion: () => false,
         confirm: () => false,
       });
+      // Pass the area gate (hold 2 s; fake timers).
+      root.querySelector<HTMLButtonElement>('.parent-gate__hold')?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 1 }));
+      vi.advanceTimersByTime(2000);
       const name = root.querySelector('.pack-list__name');
       expect(name?.textContent).toBe(title);
       expect(name?.children).toHaveLength(0);

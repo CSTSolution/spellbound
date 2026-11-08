@@ -4,7 +4,7 @@
  * Creates the AudioEngine, wires it into the RoundStore effect handlers,
  * and shows one screen at a time through the screen switcher:
  *   - the toy area: pack picker + "Grown-ups" button + ToyScreen;
- *   - the parent area: Snap a list (behind the parent gate) and saved lists.
+ *   - the parent area (behind the parent gate): Snap a list, Progress, saved lists.
  *
  * Import order: styles first so Vite bundles them into the CSS output.
  *
@@ -176,6 +176,7 @@ function showParent(): void {
     mountParentScreen(el, {
       packs: customPacks,
       onBack: () => showToy(false),
+      reducedMotion: () => settings.getState().reducedMotion,
       progress: {
         cards: cardStore,
         listPacks: () => listPacks(customPacks.list()),
@@ -190,7 +191,6 @@ function showParent(): void {
           api,
           downscale: (file) => downscaleToJpeg(file),
           packs: customPacks,
-          reducedMotion: () => settings.getState().reducedMotion,
           onExit,
           onPlay: (packId) => {
             currentPackId = packId;

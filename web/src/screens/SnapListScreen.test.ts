@@ -2,7 +2,7 @@
 /**
  * SnapListScreen.test.ts — the whole Snap a list flow with a fake api
  * client and a fake downscaler. No network, no canvas.
- * Refs: SNAP-1.2, SNAP-1.8, SNAP-2.1, SNAP-2.7, SNAP-4.2 to SNAP-4.4, SNAP-6.6.
+ * Refs: SNAP-1.8, SNAP-2.1, SNAP-2.7, SNAP-4.2 to SNAP-4.4, SNAP-6.6.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -48,7 +48,6 @@ function makeRig(opts: { upload?: (b: Blob, s?: AbortSignal) => Promise<UploadRe
     api: { uploadList: upload },
     downscale,
     packs,
-    reducedMotion: () => false,
     onExit: vi.fn(),
     onPlay: vi.fn(),
     random: () => 0.5,
@@ -56,13 +55,6 @@ function makeRig(opts: { upload?: (b: Blob, s?: AbortSignal) => Promise<UploadRe
   };
   const teardown = mountSnapListScreen(root, deps);
   return { root, deps, upload, downscale, packs, teardown };
-}
-
-function passGate(root: HTMLElement): void {
-  const hold = root.querySelector<HTMLButtonElement>('.parent-gate__hold');
-  if (hold === null) throw new Error('no gate');
-  hold.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 1 }));
-  vi.advanceTimersByTime(2000);
 }
 
 function fileInputs(root: HTMLElement): HTMLInputElement[] {
@@ -111,17 +103,16 @@ afterEach(() => {
 });
 
 describe('SnapListScreen', () => {
-  it('shows the gate first; no capture controls and no network before it is passed', () => {
+  it('opens on the capture screen with no gate of its own (the area gate is in ParentScreen)', () => {
     const r = makeRig();
-    expect(r.root.querySelector('.parent-gate')).not.toBeNull();
-    expect(fileInputs(r.root)).toHaveLength(0);
+    expect(r.root.querySelector('.parent-gate')).toBeNull();
+    expect(fileInputs(r.root)).toHaveLength(2);
     expect(r.upload).not.toHaveBeenCalled();
     r.teardown();
   });
 
-  it('after the gate: two photo inputs, the privacy notice and manual entry', () => {
+  it('capture: two photo inputs, the privacy notice and manual entry', () => {
     const r = makeRig();
-    passGate(r.root);
     const [take, chooseInput] = fileInputs(r.root);
     expect(take?.accept).toBe('image/*');
     expect(take?.getAttribute('capture')).toBe('environment');
@@ -135,7 +126,6 @@ describe('SnapListScreen', () => {
   it('full happy path: photo → busy → review → saved pack', async () => {
     let release: (v: UploadResult) => void = () => undefined;
     const r = makeRig({ upload: () => new Promise<UploadResult>((res) => (release = res)) });
-    passGate(r.root);
     choose(fileInputs(r.root)[1]!, [photo()]);
     await flush();
     expect(r.downscale).toHaveBeenCalledTimes(1);
@@ -176,8 +166,7 @@ describe('SnapListScreen', () => {
   for (const [result, message] of errorCases) {
     it(`${result.kind === 'error' ? result.status : 'no words'}: shows "${message}" and keeps manual entry`, async () => {
       const r = makeRig({ upload: async () => result });
-      passGate(r.root);
-      choose(fileInputs(r.root)[0]!, [photo()]);
+        choose(fileInputs(r.root)[0]!, [photo()]);
       await flush();
       expect(statusText(r.root)).toBe(message);
       expect(fileInputs(r.root)).toHaveLength(2);
@@ -193,8 +182,7 @@ describe('SnapListScreen', () => {
       [{ kind: 'cannot_decode' }, MSG.cannotOpen],
     ] as Array<[DownscaleResult, string]>) {
       const r = makeRig({ downscale: d });
-      passGate(r.root);
-      choose(fileInputs(r.root)[1]!, [photo()]);
+        choose(fileInputs(r.root)[1]!, [photo()]);
       await flush();
       expect(statusText(r.root)).toBe(msg);
       expect(r.upload).not.toHaveBeenCalled();
@@ -205,7 +193,6 @@ describe('SnapListScreen', () => {
 
   it('two files: uses none and asks for one photo', async () => {
     const r = makeRig();
-    passGate(r.root);
     choose(fileInputs(r.root)[1]!, [photo('a.jpg'), photo('b.jpg')]);
     await flush();
     expect(statusText(r.root)).toBe(MSG.oneFile);
@@ -222,7 +209,6 @@ describe('SnapListScreen', () => {
         return new Promise<UploadResult>(() => undefined);
       },
     });
-    passGate(r.root);
     choose(fileInputs(r.root)[1]!, [photo()]);
     await flush();
     buttonByText(r.root, 'Cancel').click();
@@ -234,7 +220,6 @@ describe('SnapListScreen', () => {
 
   it('storage failure: the pack is kept in memory and the notice is shown', async () => {
     const r = makeRig({ storageFails: true });
-    passGate(r.root);
     choose(fileInputs(r.root)[1]!, [photo()]);
     await flush();
     buttonByText(r.root, 'Save list').click();
@@ -245,7 +230,6 @@ describe('SnapListScreen', () => {
 
   it('the manual path makes no network call and saves a pack', () => {
     const r = makeRig();
-    passGate(r.root);
     buttonByText(r.root, 'Type the words myself').click();
     const add = r.root.querySelector<HTMLInputElement>('.word-review__add input')!;
     add.value = 'ghost';
@@ -266,7 +250,6 @@ describe('SnapListScreen', () => {
         return new Promise<UploadResult>((res) => (release = res));
       },
     });
-    passGate(r.root);
     choose(fileInputs(r.root)[1]!, [photo()]);
     await flush();
     r.teardown();
@@ -280,9 +263,8 @@ describe('SnapListScreen', () => {
 describe('SnapListScreen busy messages and timeout', () => {
   const NEVER = (): Promise<UploadResult> => new Promise<UploadResult>(() => undefined);
 
-  /** Mount, pass the gate, choose a photo and let the busy screen appear (clock not moved). */
+  /** Mount, choose a photo and let the busy screen appear (clock not moved). */
   async function startBusy(r: Rig): Promise<void> {
-    passGate(r.root);
     choose(fileInputs(r.root)[1]!, [photo()]);
     await flush();
   }
@@ -471,7 +453,11 @@ describe('ParentScreen', () => {
       forgetPack: () => undefined,
       confirm: () => true,
     };
-    const teardown = mountParentScreen(root, { packs, mountSnap, progress, onBack: vi.fn(), confirm });
+    const teardown = mountParentScreen(root, { packs, mountSnap, progress, onBack: vi.fn(), confirm, reducedMotion: () => false });
+
+    // Pass the area gate (hold 2 s; fake timers).
+    root.querySelector<HTMLButtonElement>('.parent-gate__hold')?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 1 }));
+    vi.advanceTimersByTime(2000);
 
     expect(buttonByText(root, 'Snap a list')).toBeDefined();
     expect(root.querySelector('.pack-list__name')?.textContent).toBe('Week 1');

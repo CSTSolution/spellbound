@@ -320,7 +320,7 @@ web/src/
 ├── lib/dom-text.ts                  setText(el, s) = el.textContent = s (single audited sink)
 ├── lib/snap-messages.ts             fixed parent-facing messages (SNAP-4.3 table and client errors)
 ├── components/PackPicker.ts         <select> of built-in + custom packs, text marker for custom
-├── screens/ParentScreen.ts          parent area: Snap a list entry, saved lists, delete
+├── screens/ParentScreen.ts          parent area: parent gate first, then Snap a list entry, saved lists, delete
 ├── screens/screen-switcher.ts       one screen at a time, 200 ms fade
 └── lib/packs.ts                     (existing) extended to list custom packs next to built-in
 ```
@@ -336,7 +336,7 @@ web/src/
 
 ### 4.3 Flow
 
-1. Parent area → "Snap a list" → `ParentGate`. Pass → capture screen with the privacy notice (SNAP-2.2) and "Type the words myself".
+1. Toy screen → "Grown-ups" → `ParentGate` (shown by `ParentScreen` once, before any area content is created; see `.kiro/specs/grown-ups-gate/bugfix.md`). Pass → the area (Progress, Snap a list, Your lists). "Snap a list" → capture screen with the privacy notice (SNAP-2.2) and "Type the words myself", with no second gate.
 2. File chosen → `downscaleToJpeg(file)`: `createImageBitmap(file, { imageOrientation: 'from-image' })`, `fitWithin`, draw to a canvas, `canvas.toBlob('image/jpeg', q)` for q in `[0.8, 0.6, 0.5]` until ≤ 2 MB. Decode failures map to SNAP-2.6.
 3. `uploadList(blob)`: ensure token; `fetch('/api/wordlist', { method: 'POST', headers: { Authorization }, body: FormData, signal })`. The result type is `{ kind: 'words'; words: string[] } | { kind: 'error'; status: 'unauthorized' | 'rate_limited' | … ; retryAfterSec?: number }`. Server body text is never copied into the result (SNAP-4.3, SNAP-7.2). The `words` array is re-filtered on the client with `finaliseWords`-style `clean()` as defence in depth, because the client must not trust the server either.
 4. Review → Save → `buildCustomPack` → `custom-packs.save()`; if the write returns `false`, keep the pack in the in-memory registry for the session and show SNAP-6.6.

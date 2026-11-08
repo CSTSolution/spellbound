@@ -63,6 +63,7 @@ Rules for every task: TypeScript strict, no `any`, named exports only, `kebab-ca
   In `web/src/screens/ParentScreen.ts` add the required `progress: ProgressSectionDeps` to `ParentScreenDeps`; mount the section in `showHome()` between the actions and the lists inside a try/catch (`design.md` 6); tear it down in `showSnap()` and in the returned teardown. Do not change the gate, Snap, Delete or the lists.
   Tests in the `ParentScreen` test file: update the helper that builds the deps with a fake `progress`; add: the section is shown in the area; a section whose load never answers does not stop "Snap a list", Delete or "Back to the toy"; a throwing `mountProgressSection` shows the message and the rest still works; after Snap and back, the section loads again; leaving the area tears it down (a late load changes nothing).
   → Refs: PV-1.1, PV-6.1, PV-6.5, PV-9.6.
+  **Note (grown-ups-gate bugfix):** the gate now guards the whole area, so the section is mounted only after the gate is passed. Tests pass the gate first.
 
 - [x] **11. Wire `main.ts` and the styles**
   In `web/src/main.ts` create `const cardStore = createDefaultCardStore()` once, give it to `createPracticeEngine({ store: cardStore, … })`, and pass the `progress` deps from `design.md` 6 where `mountParentScreen` is called (`customPacks` is the wrapped store; `lastPackId: () => currentPackId`). In the stylesheet add the rules from `design.md` section 7. No `font-family`, no `transition`, no `animation` in the new rules. `main.ts` is a composition root with no test.

@@ -4,7 +4,7 @@
  * Fake stores and a fake clock; no network, no real timers.
  */
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PARENT_MSG, mountParentScreen, type ParentScreenDeps } from './ParentScreen.js';
 import { PROGRESS_MSG, type ProgressSectionDeps } from './ProgressSection.js';
 import type { CustomPackStore } from '../lib/custom-packs.js';
@@ -53,7 +53,7 @@ function fakePackStore(initial: WordPack[]) {
 
 type Load = { resolve(cards: SrsCard[]): void };
 
-function setup(over: { progress?: Partial<ProgressSectionDeps>; packs?: WordPack[] } = {}) {
+function setup(over: { progress?: Partial<ProgressSectionDeps>; packs?: WordPack[]; pass?: boolean } = {}) {
   const loads: Load[] = [];
   const loadPack = vi.fn(
     () =>
@@ -82,14 +82,31 @@ function setup(over: { progress?: Partial<ProgressSectionDeps>; packs?: WordPack
   });
   const onBack = vi.fn();
   const confirm = vi.fn(() => true);
-  const deps: ParentScreenDeps = { packs: fake.store, mountSnap, progress, onBack, confirm };
+  const deps: ParentScreenDeps = { packs: fake.store, mountSnap, progress, onBack, confirm, reducedMotion: () => false };
   const container = document.createElement('div');
   document.body.appendChild(container);
   const teardown = mountParentScreen(container, deps);
-  return { container, teardown, loads, loadPack, packs, mountSnap, onBack, confirm, exits };
+  if (over.pass !== false) passGate(container);
+  return { container, teardown, loads, loadPack, packs, mountSnap, onBack, confirm, exits, deps };
 }
 
+function startHold(c: HTMLElement): void {
+  const hold = c.querySelector<HTMLButtonElement>('.parent-gate__hold');
+  if (hold === null) throw new Error('no gate');
+  hold.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 1 }));
+}
+
+function passGate(c: HTMLElement): void {
+  startHold(c);
+  vi.advanceTimersByTime(2000);
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+
 afterEach(() => {
+  vi.useRealTimers();
   document.body.replaceChildren();
 });
 
@@ -98,6 +115,84 @@ function buttonByText(c: HTMLElement, text: string): HTMLButtonElement {
   if (b === undefined) throw new Error(`no button ${text}`);
   return b;
 }
+
+describe('ParentScreen — gate for the whole area (grown-ups-gate)', () => {
+  it('shows only the gate on entry: no Progress, Your lists or Snap a list, and no progress load', async () => {
+    const t = setup({ pass: false });
+    await flush();
+    expect(t.container.querySelector('.parent-gate')).not.toBeNull();
+    expect(t.container.querySelector('.progress')).toBeNull();
+    expect(t.container.querySelector('.pack-list')).toBeNull();
+    expect(t.container.textContent).not.toContain(PROGRESS_MSG.title);
+    expect(t.container.textContent).not.toContain(PARENT_MSG.listsTitle);
+    expect(t.container.textContent).not.toContain('Snap a list');
+    expect(t.container.textContent).not.toContain('Delete');
+    expect(t.loadPack).not.toHaveBeenCalled();
+    expect(t.mountSnap).not.toHaveBeenCalled();
+  });
+
+  it('a released early hold does not pass', async () => {
+    const t = setup({ pass: false });
+    startHold(t.container);
+    vi.advanceTimersByTime(1500);
+    t.container
+      .querySelector('.parent-gate__hold')
+      ?.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 1 }));
+    vi.advanceTimersByTime(1000);
+    expect(t.container.querySelector('.parent-gate')).not.toBeNull();
+    expect(t.loadPack).not.toHaveBeenCalled();
+  });
+
+  it('passing shows Progress, Your lists and Snap a list, and loads progress', async () => {
+    const t = setup({ pass: false });
+    passGate(t.container);
+    await flush();
+    expect(t.container.querySelector('.parent-gate')).toBeNull();
+    expect(t.container.textContent).toContain(PROGRESS_MSG.title);
+    expect(t.container.textContent).toContain(PARENT_MSG.listsTitle);
+    expect(buttonByText(t.container, 'Snap a list')).toBeDefined();
+    expect(t.loadPack).toHaveBeenCalledTimes(1);
+  });
+
+  it('Snap a list after passing opens capture directly: no second gate', () => {
+    const t = setup({ pass: false });
+    passGate(t.container);
+    buttonByText(t.container, 'Snap a list').click();
+    expect(t.mountSnap).toHaveBeenCalledTimes(1);
+    expect(t.container.querySelector('.parent-gate')).toBeNull();
+    t.exits[0]?.();
+    expect(t.container.querySelector('.parent-gate')).toBeNull();
+    expect(t.container.textContent).toContain(PARENT_MSG.title);
+  });
+
+  it('Back to the toy on the gate returns to the toy', () => {
+    const t = setup({ pass: false });
+    buttonByText(t.container, 'Back to the toy').click();
+    expect(t.onBack).toHaveBeenCalledTimes(1);
+  });
+
+  it('leave and re-enter asks again', () => {
+    const t = setup({ pass: false });
+    passGate(t.container);
+    t.teardown();
+    const again = document.createElement('div');
+    document.body.appendChild(again);
+    const teardown2 = mountParentScreen(again, t.deps);
+    expect(again.querySelector('.parent-gate')).not.toBeNull();
+    expect(again.textContent).not.toContain(PARENT_MSG.listsTitle);
+    teardown2();
+  });
+
+  it('destroying during the gate (hold in progress) leaves no timers', () => {
+    const t = setup({ pass: false });
+    startHold(t.container);
+    vi.advanceTimersByTime(700);
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
+    t.teardown();
+    expect(vi.getTimerCount()).toBe(0);
+    expect(t.container.querySelector('.parent-panel')).toBeNull();
+  });
+});
 
 describe('ParentScreen — Progress section', () => {
   it('shows the Progress section between the actions and the lists', () => {

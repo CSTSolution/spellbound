@@ -186,6 +186,7 @@ Rules for every task: TypeScript strict, no `any`, named exports only, `kebab-ca
   Pure `holdState`, `makeSum`, `checkSum`; the component with pointer and keyboard hold, progress text and bar (`role="progressbar"`), sum fallback, 48 px targets, focus ring, reduced-motion step bar.
   Tests: `parent-gate.test.ts` P-GATE-1, P-GATE-2; `ParentGate.test.ts` (happy-dom, fake timers): release at 1999 ms does not pass, 2000 ms passes, keyboard hold works, wrong sum shows a new sum.
   → Refs: SNAP-1.2 to SNAP-1.7.
+  **Amended (grown-ups-gate bugfix).** The gate is now mounted by `ParentScreen` for the whole area, not by `SnapListScreen`; see `.kiro/specs/grown-ups-gate/bugfix.md`.
 
 - [x] **32. `image-downscale.ts`**
   `downscaleToJpeg(file)`: orientation-aware decode, `fitWithin`, canvas draw, quality ladder 0.8/0.6/0.5, 2 MB check; returns a typed result (`ok | too_big | cannot_decode`). Inject `createImageBitmap` and the canvas factory so tests can fake them.

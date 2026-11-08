@@ -1,9 +1,10 @@
 /**
  * SnapListScreen.ts — photo of a school spelling list → reviewed custom pack.
  *
- * Stages: gate → capture → busy → review → saved.
- *  - gate:    ParentGate. Nothing below is shown and no network call is
- *             made until it is passed (SNAP-1.2).
+ * Stages: capture → busy → review → saved.
+ * The parent gate guards the whole grown-ups area and is shown by
+ * ParentScreen before this screen can be reached (SNAP-1.2, bugfix
+ * grown-ups-gate), so there is no gate stage here.
  *  - capture: privacy notice, "Take a photo", "Choose a photo", and
  *             "Type the words myself" (no network, SNAP-1.8). Errors show
  *             a fixed message and keep manual entry available (SNAP-4.4).
@@ -27,21 +28,18 @@ import type { DownscaleResult } from '../lib/image-downscale.js';
 import { buildCustomPack, type CustomPackStore } from '../lib/custom-packs.js';
 import { BUSY_ALMOST_AFTER_MS, BUSY_SLOW_AFTER_MS, MSG, uploadErrorMessage } from '../lib/snap-messages.js';
 import { setText, textEl } from '../lib/dom-text.js';
-import { createParentGate, type ParentGateHandle } from '../components/ParentGate.js';
 import { createWordReview } from '../components/WordReview.js';
 
 export type SnapListDeps = {
   api: Pick<ApiClient, 'uploadList'>;
   downscale: (file: Blob) => Promise<DownscaleResult>;
   packs: CustomPackStore;
-  reducedMotion: () => boolean;
   /** Leave Snap a list (back to the parent area). */
   onExit: () => void;
   /** Play a saved pack on the toy. */
   onPlay: (packId: string) => void;
   random?: () => number;
   confirm?: (message: string) => boolean;
-  now?: () => number;
   /** Timers for the busy messages. Default: the global timers. */
   clock?: Clock;
 };
@@ -54,7 +52,6 @@ export function mountSnapListScreen(container: HTMLElement, deps: SnapListDeps):
   root.className = 'snap';
   container.appendChild(root);
 
-  let gate: ParentGateHandle | null = null;
   let inflight: AbortController | null = null;
   let alive = true;
   let busyTimers: unknown[] = [];
@@ -67,8 +64,6 @@ export function mountSnapListScreen(container: HTMLElement, deps: SnapListDeps):
 
   function cleanupStage(): void {
     clearBusyTimers(); // every stage change (result, Cancel, timeout, destroy) stops them
-    gate?.destroy();
-    gate = null;
   }
 
   /** Replace the stage and move focus to its heading, so keyboard and screen-reader users follow. */
@@ -94,21 +89,6 @@ export function mountSnapListScreen(container: HTMLElement, deps: SnapListDeps):
     const i = textEl('span', 'btn-icon', icon);
     i.setAttribute('aria-hidden', 'true');
     return [i, textEl('span', '', text)];
-  }
-
-  // ── Gate ───────────────────────────────────────────────────────────────
-  function showGate(): void {
-    const handle = createParentGate({
-      onPass: () => showCapture(),
-      reducedMotion: deps.reducedMotion,
-      rng: random,
-      ...(deps.now !== undefined ? { now: deps.now } : {}),
-    });
-    const actions = document.createElement('div');
-    actions.className = 'panel-actions';
-    actions.append(backButton());
-    setStage([handle.element, actions]);
-    gate = handle;
   }
 
   // ── Capture ────────────────────────────────────────────────────────────
@@ -280,7 +260,7 @@ export function mountSnapListScreen(container: HTMLElement, deps: SnapListDeps):
     setStage(nodes);
   }
 
-  showGate();
+  showCapture();
 
   return () => {
     alive = false;

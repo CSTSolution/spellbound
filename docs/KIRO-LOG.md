@@ -199,3 +199,27 @@ How Kiro was used while building Spellbound. This feeds the submission write-up,
   - The cards were in IndexedDB with interval 1 day and lower ease, and they survived a reload. No console errors.
   - The private-window fallback and custom-pack cleanup are covered by unit tests, not checked by hand.
 - **Small follow-up:** ease values drift in floating point (2.0999… after two misses). Round them before the parent view relies on the 2.0 "tricky" cutoff.
+
+## 2026-11-08: feature spec `parent-view` (how practice is going)
+- **Spec first:** Kiro wrote `.kiro/specs/parent-view/` (requirements `PV-1`–`PV-12`, design with 17 decisions and properties `PV-P1`–`PV-P12`, 14 tasks), building on the note the practice-engine spec left for it. Teacher share links are out of scope on purpose; they need a server store and get their own spec.
+- **What it does:**
+  - In the grown-ups area, a Progress section with a pack chooser.
+  - For each pack, it shows four counts with bars and text: mastered, learning, still tricky, not tried yet.
+  - "Words to practise" lists the tricky words, newest miss first, at most 10.
+  - "Practised this week" uses a new `lastSeenAt` on each card.
+  - "Reset progress" asks for confirmation first, then clears the pack through the same card store and engine.
+  - The screen only displays a pure `summarisePack`.
+- **Rounding fix:** after two misses, `easeFactor` read as 2.0999… because of floating-point drift, right next to the 2.0 "tricky" cutoff. `srs.ts` now rounds it to 2 decimals, and `classifyCard` rounds before comparing, so older stored cards are read correctly too.
+- **Kiro adapted the design to the code it found:** "(my list)" labels as in the toy's picker, the dyslexia-font class on the select, and `aria-disabled` instead of `disabled`, so the Reset button keeps keyboard focus while it is busy.
+- **Checkpoint:** all 886 tests passed, but type-check found two older tests mounting the grown-ups screen without the new `progress` dependency. One Kiro round fixed it.
+- **Browser check:**
+  - Level 1 showed 6 still tricky, ordered red, cup, big, dog, cat, hop, and "Practised this week" 2 of 20 (older cards have no `lastSeenAt`, as the spec says).
+  - Reset gave a kind confirmation, put all 20 words back to "not tried yet", and emptied IndexedDB.
+  - At 320 px there was no sideways scroll, and every control was at least 44 px.
+  - A hostile list title showed as plain text.
+
+## 2026-11-08: bugfix spec `grown-ups-gate` (the gate was in the wrong place)
+- **Found in the parent-view browser check:** the press-and-hold gate only guarded "Snap a list". Tapping "Grown-ups" opened Delete and the new Reset progress straight away, behind only a confirm box a child can tap through.
+- **Fix (Kiro, spec first):** the gate now guards the whole grown-ups area, before any of its content is created, and "Snap a list" no longer asks twice. Leaving the area resets the gate. Kiro also updated SNAP-1.2, 1.7 and 1.8, the snap-a-list design and the parent-view notes to match.
+- **Result:** type-check clean, **893 tests pass**, build OK.
+- **Browser check:** Grown-ups shows "Grown-ups only" first, with nothing else loaded. The sum alternative (14 + 17) opens the area. "Snap a list" goes straight to the photo screen. No console errors.

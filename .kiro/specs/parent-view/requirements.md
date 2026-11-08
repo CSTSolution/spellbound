@@ -20,7 +20,7 @@ Related: `docs/BRIEF.md` item 5; `.kiro/steering/product.md` (tone, kid-safety r
 
 ## PV-1 Progress section and pack chooser
 
-**PV-1.1** THE grown-ups area (`ParentScreen`, behind the existing parent gate) SHALL show a section titled "Progress". It SHALL need no new gate and SHALL NOT be shown outside the grown-ups area.
+**PV-1.1** THE grown-ups area (`ParentScreen`, behind the parent gate that guards the whole area on entry, SNAP-1.2 as amended by `.kiro/specs/grown-ups-gate/bugfix.md`) SHALL show a section titled "Progress". It SHALL need no new gate and SHALL NOT be shown outside the grown-ups area.
 
 **PV-1.2** THE section SHALL have a pack chooser that lists every built-in pack and every custom pack of the parent, in the same order and with the same titles as the toy's pack picker (`listPacks`).
 

@@ -19,7 +19,7 @@ Related steering: `.kiro/steering/tech.md` (AI endpoint guard, hard requirements
 
 **SNAP-1.1** THE client SHALL show a "Snap a list" entry in the parent area only. THE entry SHALL NOT appear on the toy screen.
 
-**SNAP-1.2** WHEN the parent opens "Snap a list", THE client SHALL show a parent gate before any capture screen or network call.
+**SNAP-1.2** WHEN the parent opens the grown-ups area, THE client SHALL show the parent gate before any of the area's content (Snap a list, Progress, Your lists) is created and before any capture screen, progress load or network call. THE gate SHALL be shown once on entry; "Snap a list" inside the area SHALL open the capture screen directly. "Back to the toy" on the gate SHALL return to the toy. (Amended by `.kiro/specs/grown-ups-gate/bugfix.md`; it was "WHEN the parent opens Snap a list".)
 
 **SNAP-1.3** THE parent gate SHALL be passed by pressing and holding a button for 2 seconds (2000 ms). A pointer release, pointer cancel, or key release before 2000 ms SHALL reset the hold to zero and SHALL NOT pass the gate.
 
@@ -29,9 +29,9 @@ Related steering: `.kiro/steering/tech.md` (AI endpoint guard, hard requirements
 
 **SNAP-1.6** WHILE the hold is in progress, THE gate SHALL show progress as text and as a bar, and SHALL expose it to assistive technology (`role="progressbar"`). WHERE reduced motion is on, the bar SHALL change in steps, not animate.
 
-**SNAP-1.7** THE gate state SHALL be kept in memory only. Leaving the parent area SHALL reset it. THE gate SHALL NOT be described or implemented as a security control; it is a speed bump for young children.
+**SNAP-1.7** THE gate state SHALL be kept in memory only. Leaving the parent area SHALL reset it, so the next visit asks again. THE gate SHALL NOT be described or implemented as a security control; it is a speed bump for young children.
 
-**SNAP-1.8** THE client SHALL offer "Type the words myself" on the gate-passed screen. This path SHALL go straight to the review screen with an empty list and SHALL NOT call the server.
+**SNAP-1.8** THE client SHALL offer "Type the words myself" on the gate-passed screen (the capture screen, reached after the area gate). This path SHALL go straight to the review screen with an empty list and SHALL NOT call the server.
 
 ## SNAP-2 Capture and downscale
 

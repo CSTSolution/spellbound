@@ -258,7 +258,7 @@ catch { progressHost.replaceChildren(textEl('p', 'panel-text', PROGRESS_MSG.unav
 card.replaceChildren(heading, intro, actions, progressHost, listsTitle, list, status);
 ```
 
-`showSnap()` and the teardown returned by `mountParentScreen` call `progressTeardown?.()` (like `unsubPacks`). `showHome()` runs again after Snap, so the section is mounted fresh and loads fresh (PV-6.1). The existing parent gate and `mountSnap` are not touched (PV-9.6). The section does not use the area's `status` line; it has its own region.
+`showSnap()` and the teardown returned by `mountParentScreen` call `progressTeardown?.()` (like `unsubPacks`). `showHome()` runs again after Snap, so the section is mounted fresh and loads fresh (PV-6.1). The existing parent gate and `mountSnap` are not touched (PV-9.6). (Amended by the grown-ups-gate bugfix: `ParentScreen` now shows the gate first and creates this section only after it is passed, so nothing is loaded before then.) The section does not use the area's `status` line; it has its own region.
 
 `main.ts`:
 

@@ -1,5 +1,5 @@
 /**
- * ParentGate.ts — "grown-ups only" speed bump before Snap a list.
+ * ParentGate.ts — "grown-ups only" speed bump before the grown-ups area.
  *
  * Press and hold the button for 2 seconds (pointer, or hold Enter / Space).
  * Releasing early resets the hold. A sum is offered for parents who cannot
