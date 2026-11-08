@@ -49,6 +49,8 @@ export type Config = {
 
 export const MIN_SECRET_BYTES = 32;
 export const DEFAULT_BUDGET_FILE = 'server/data/budget.json';
+/** Loopback IPv4: the server must not be reachable except through the reverse proxy (design D9). */
+export const DEFAULT_HOST = '127.0.0.1';
 
 export const DEFAULT_LIMITS: Readonly<Limits> = {
   devicePerMin: 3,
@@ -122,7 +124,7 @@ export function parseConfig(env: EnvLike): Config {
     priceOutPerMTok: priceOut ?? 0,
     budgetFile: nonEmpty(env['BUDGET_FILE'], DEFAULT_BUDGET_FILE),
     port: port <= 65535 ? port : 3001,
-    host: nonEmpty(env['HOST'], 'localhost'),
+    host: nonEmpty(env['HOST'], DEFAULT_HOST),
     limits,
   };
 }

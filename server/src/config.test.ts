@@ -22,7 +22,7 @@ describe('parseConfig', () => {
     expect(c.budgetFile).toBe(DEFAULT_BUDGET_FILE);
     expect(c.limits).toEqual(DEFAULT_LIMITS);
     expect(c.port).toBe(3001);
-    expect(c.host).toBe('localhost');
+    expect(c.host).toBe('127.0.0.1');
   });
 
   it('BUDGET_FILE defaults to server/data/budget.json', () => {

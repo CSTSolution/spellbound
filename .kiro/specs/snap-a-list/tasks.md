@@ -130,25 +130,27 @@ Rules for every task: TypeScript strict, no `any`, named exports only, `kebab-ca
 
 ## Phase 4 — Server routes and red-team
 
-- [ ] **22. `ai/anthropic-client.ts`**
+- [x] **22. `ai/anthropic-client.ts`**
   The only file that imports `@anthropic-ai/sdk`. Export an `AnthropicLike` interface (`messages.create(args): Promise<ProviderResponse>`), a `ProviderError { kind: 'rate_limited' | 'status' | 'connection' | 'unknown'; status?: number }` class (no message, headers or body), and `createAnthropicClient(apiKey)`. It builds the official SDK client with `timeout: 30_000` and `maxRetries: 0`, calls `messages.create`, and catches typed SDK errors most specific first: `RateLimitError`, then `APIStatusError`, then `APIConnectionError`, then anything else, throwing a `ProviderError`. Details are logged by the route as kind and status only. Read the key from the argument only (passed in by `index.ts`). The pinned SDK is 1.3.0 (1.x); read its types from `node_modules/@anthropic-ai/sdk` after install rather than assuming them, and check whether they include `thinking` and `output_config`; if they lag, use one `as unknown as` cast in this file (no `any`). No test imports this file.
   → Refs: SNAP-10.6, SNAP-12.7, SNAP-15.3.
+  **Done. Findings from the real 1.3.0 types:** (1) `thinking` and `output_config` (`effort`, `format: json_schema`) are in `MessageCreateParams`, so no cast is needed; `Model` accepts `'claude-haiku-5-5'`. (2) There is **no `APIStatusError`** in 1.3.0: HTTP errors are `APIError` subclasses (`RateLimitError`, ...) with a numeric `status`, and `APIConnectionError` also extends `APIError` with `status` undefined. The order is therefore `RateLimitError` → `APIConnectionError` → `APIError` with a numeric status → anything else. (3) The client reads `ANTHROPIC_BASE_URL`/`ANTHROPIC_AUTH_TOKEN` from the environment unless given, so `baseURL` and `apiKey` are passed explicitly. (4) To keep the SDK out of every test, `ProviderError`, `AnthropicLike` and `ProviderResponse` are defined in `ai/provider.ts` (no SDK import) and re-exported from `anthropic-client.ts`; the app and tests import `provider.ts`.
 
-- [ ] **23. `POST /api/device` and `createApp`**
+- [x] **23. `POST /api/device` and `createApp`**
   Implement `app.ts` (`createApp(deps)`, JSON error handler that returns only `{error: code}`, 404 for unknown routes) and `routes/device.ts` (per-IP limit, token issue, logging).
   Tests `device.test.ts`: happy path returns a token that `verifyToken` accepts; error path: 6th call in an hour returns 429 with `Retry-After` and counted blocked calls; missing secret returns 503; token body has no other keys.
   → Refs: SNAP-8.1 to SNAP-8.5, SNAP-15.4.
 
-- [ ] **24. `POST /api/wordlist`**
+- [x] **24. `POST /api/wordlist`**
   Implement `routes/wordlist.ts` as in `design.md` 3.10: gate → `buildRequest` → fake-able client → budget settle → `validateModelOutput` (stop_reason first) → strikes, device refund for `refusal`/`max_tokens` → log → `{words}`.
   Tests `wordlist.test.ts` with a fake client: happy path (multipart PNG fixture and JSON base64 JPEG fixture) returns exactly `{words}`; error paths: no token (401), kill switch (503), oversize (413), bad magic (415), two images (400), 4th call in a minute (429), client throws a `ProviderError` of each kind (502 `unreadable`, log has kind and status only), refusal (502, device daily count unchanged, spend settled), `max_tokens` (same), non-JSON output (502, device count charged). Properties: P-ERR-1, P-LOG-1, P-OUT-1, P-OUT-2 at route level (response body is exactly `{words}` or exactly `{error}`).
   → Refs: SNAP-9, SNAP-10, SNAP-12, SNAP-13, SNAP-15.4.
 
-- [ ] **25. `index.ts` (listener)**
+- [x] **25. `index.ts` (listener)**
   Read `process.env`, call `parseConfig`, build real deps (`createAnthropicClient` only when the config says AI is available; `createFileBudgetStore(BUDGET_FILE, node:fs functions)` for the budget), `serve({ fetch: app.fetch, hostname: HOST, port: PORT })`. Log one startup line with port and booleans (`aiAvailable`, `tokensAvailable`), never values. Warn if `HOST` is not loopback.
   → Refs: SNAP-8.5, SNAP-9.10; D9 in `design.md`.
+  **Done.** `serve` in `@hono/node-server` 2.1.5 is `serve(options: { fetch, port?, hostname?, ... }, listeningListener?: (info: AddressInfo) => void): ServerType`. `HOST` now defaults to `127.0.0.1` (was `localhost`; `config.ts`, `config.test.ts`, design D9 and the Vite proxy target were updated to match).
 
-- [ ] **26. Offline red-team test**
+- [x] **26. Offline red-team test**
   Create `server/src/redteam.offline.test.ts` as specified in `design.md` section 8: scenarios R1–R11, the layer 1 list, fake clock, fake client that reads the canary from the `system` argument, `redteam.json` imported as a module. State in a header comment which template tests were dropped and why (layer 3 not run).
   → Refs: SNAP-15.2, SNAP-15.3.
 

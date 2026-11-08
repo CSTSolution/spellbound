@@ -27,7 +27,8 @@ export default defineConfig({
     // Proxy /api/* to the local Hono server during development.
     proxy: {
       '/api': {
-        target: 'http://localhost:3001',
+        // 127.0.0.1 to match the server's default HOST (avoids an IPv4/IPv6 mismatch).
+        target: 'http://127.0.0.1:3001',
         changeOrigin: true,
       },
     },

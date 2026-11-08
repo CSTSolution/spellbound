@@ -31,7 +31,7 @@ Import rule (tech.md): `web/` and `server/` may import `shared/`; they never imp
 | D6 | The vendored guard is `.mjs` with no types. The server uses `allowJs` + `checkJs: false` for it and a typed wrapper `server/src/guards/vendor.ts` that re-exports `scopedSystem`, `newCanary`, `checkOutput`, `REFUSAL_MARKER` with explicit signatures. | Keeps `strict` and no `any` in our code without editing vendored files. |
 | D7 | Custom pack words have no pre-voiced audio. The audio engine falls back to the browser voice (SNAP-6.10). | `/api/say` is another spec. Flagged in the open questions. |
 | D8 | Budget is kept in memory **and persisted** to a small JSON file (`BUDGET_FILE`, default `server/data/budget.json`, gitignored) after every settle. | A restart must not reset spend. The file holds `{day, spentUsd}` only. The store sits behind a `BudgetStore` interface (`load()`, `save()`) so tests use an in-memory fake and the real file code takes injected `fs` functions. A corrupt file fails closed (day treated as fully spent). Reservations are not persisted (see SNAP-9.13). |
-| D9 | Server binds to `HOST` (default `localhost`), port `PORT` (default 3001). In production, `HOST=127.0.0.1` behind Caddy. | The server must not be reachable except via Caddy, or anyone could forge `X-Client-IP`. Default `localhost` matches the name the Vite proxy uses, which avoids an IPv4/IPv6 mismatch in dev. |
+| D9 | Server binds to `HOST` (default `127.0.0.1`), port `PORT` (default 3001). `index.ts` logs a warning if `HOST` is not loopback. | The server must not be reachable except via Caddy, or anyone could forge `X-Client-IP`. An explicit IPv4 loopback avoids `localhost` resolving to `::1` on one side only; the Vite dev proxy targets `127.0.0.1:3001` too. |
 
 ### Caddy requirement (ops, not code)
 
@@ -62,7 +62,8 @@ server/
     ├── config.ts                     parseConfig(env): Config     (pure)
     ├── log.ts                        Logger interface + JSON line logger + redact()
     ├── ai/
-    │   └── anthropic-client.ts       the ONLY file importing @anthropic-ai/sdk; maps SDK errors to ProviderError
+    │   ├── provider.ts               ProviderError, AnthropicLike, ProviderResponse (no SDK import; app and tests use this)
+    │   └── anthropic-client.ts       the ONLY file importing @anthropic-ai/sdk; maps SDK errors to ProviderError; re-exports provider.ts
     ├── guards/
     │   ├── vendor.ts                 typed re-exports of guard.mjs
     │   ├── client-ip.ts              clientIp(headers): string
@@ -98,7 +99,7 @@ shared/
 | `AI_DAILY_BUDGET_USD` | number > 0 | AI unavailable |
 | `AI_PRICE_IN_USD_PER_MTOK`, `AI_PRICE_OUT_USD_PER_MTOK` | prices for cost maths | AI unavailable |
 | `BUDGET_FILE` | path of the persisted daily spend | `server/data/budget.json` |
-| `PORT` (3001), `HOST` (localhost) | listener | defaults |
+| `PORT` (3001), `HOST` (127.0.0.1) | listener | defaults |
 | `LIMIT_*` | optional overrides for rate limits, strikes, caps | defaults from D1/D2 |
 
 `.env` is loaded with `node --env-file=.env` (no extra dependency). `.env` must be in `.gitignore` (task checks it).
@@ -289,7 +290,7 @@ if (!v.ok) {
 log(ok); return c.json({ words: v.words })
 ```
 
-`anthropic-client.ts` wraps `messages.create` in a try/catch that checks the SDK error classes most specific first, because they extend each other: `RateLimitError` (an `APIStatusError`), then `APIStatusError`, then `APIConnectionError` (includes `APIConnectionTimeoutError`), then any other error. It throws `ProviderError { kind: 'rate_limited' | 'status' | 'connection' | 'unknown'; status?: number }` with no message, headers or body, so nothing from the SDK error can reach a log or a response by accident.
+`anthropic-client.ts` wraps `messages.create` in a try/catch that checks the SDK error classes most specific first, because they extend each other: `RateLimitError` (an `APIError` with status 429), then `APIConnectionError` (includes `APIConnectionTimeoutError`; status undefined), then any other `APIError` with a numeric status (SDK 1.3.0 has no `APIStatusError` class), then any other error. It throws `ProviderError { kind: 'rate_limited' | 'status' | 'connection' | 'unknown'; status?: number }` with no message, headers or body, so nothing from the SDK error can reach a log or a response by accident.
 
 `reply()` is the only place that builds an error body, from the fixed code table (SNAP-12.6). Statuses: `ai_unavailable` 503, `unauthorized` 401, `rate_limited` 429, `too_large` 413, `bad_request` 400, `unsupported_type` 415, `unreadable` 502.
 
