@@ -235,6 +235,7 @@ export function createIdbCardStore(opts: {
 }): CardStore
 ```
 
+- `keyRange` (optional, default `globalThis.IDBKeyRange`): the key range constructor, injected like the factory because Node has no global `IDBKeyRange`; tests pass the one from `fake-indexeddb`.
 - Opens lazily on the first call and shares the open promise. A rejected open (error, `onblocked`, throw, or no `onsuccess` within `openTimeoutMs`) rejects every operation with a single error type (`CardStoreUnavailable`), so the fallback can switch.
 - `loadPack`: one `readonly` transaction, `getAll(IDBKeyRange.bound([packId, ''], [packId, '\uffff']))`, then `sanitiseCard` on each.
 - `saveCard`: one `readwrite` transaction, `put(card)`; resolves on `transaction.oncomplete`.

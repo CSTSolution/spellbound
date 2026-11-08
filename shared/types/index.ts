@@ -62,6 +62,8 @@ export type SrsCard = {
   dueAt: number;
   /** Consecutive correct answers (resets to 0 on incorrect). */
   streak: number;
+  /** Unix ms of the last miss. Absent or 0 = never missed. */
+  lastMissedAt?: number;
 };
 
 /** The state of a single round (one word attempt). Managed by the frontend store. */

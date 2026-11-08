@@ -10,11 +10,11 @@ Rules for every task: TypeScript strict, no `any`, named exports only, `kebab-ca
 
 ## Phase 0 — Housekeeping
 
-- [ ] **1. Check the test dependency**
+- [x] **1. Check the test dependency**
   Confirm `fake-indexeddb` is a dev dependency at the exact version `6.2.6` (no `^` or `~`) in the package that runs the `web/` tests. If it is missing or has a range, tell the human; do not install it.
   → Refs: PRAC-7.2, PRAC-7.4.
 
-- [ ] **2. Add `lastMissedAt` to `SrsCard`**
+- [x] **2. Add `lastMissedAt` to `SrsCard`**
   In `shared/types/index.ts` add the optional field `lastMissedAt?: number` with the comment from `design.md` 3.1. No other type change. `shared/logic/srs.ts` stays unchanged. Add one unit test in `shared/logic/srs.test.ts` that `scheduleCorrect` and `scheduleIncorrect` keep a given `lastMissedAt`.
   → Refs: PRAC-1.5.
 
@@ -22,21 +22,21 @@ Rules for every task: TypeScript strict, no `any`, named exports only, `kebab-ca
 
 ## Phase 1 — Pure logic (in `shared/logic/`)
 
-- [ ] **3. Implement the card and session helpers**
+- [x] **3. Implement the card and session helpers**
   Create `shared/logic/practice.ts` with `PracticeOutcome`, `SrsSession`, `SessionReturn`, the constants, `newCard`, `applyOutcome`, `emptySession`, `afterPick`, `afterMiss`, `afterCorrect`, `returnGap` as in `design.md` 4.1. Do not write `chooseNextWord` yet.
   Tests `practice.test.ts`: unit tests for `newCard` defaults, `applyOutcome` (correct and missed, with and without a card), `returnGap` for pack sizes 1, 2, 3, 5, 6, 20, and the gap values for `random` at 0, 0.5 and just under 1. Properties P2, P5, P6.
   → Refs: PRAC-1.1 to 1.8, PRAC-2.2 to 2.5. Properties: P2, P5, P6.
 
-- [ ] **4. Implement `chooseNextWord`**
+- [x] **4. Implement `chooseNextWord`**
   In `shared/logic/practice.ts` add `chooseNextWord` with the six steps in `design.md` 4.1. `random` is read only in step 5. Duplicates in `words` are ignored; cards for words not in the pack are ignored.
   Tests in `practice.test.ts`: unit tests for each rule (a) to (d) on its own; the tie-break by pack order; empty pack; one-word pack; two-word pack never repeats; `last` not in the pack. Properties P3 and P7.
   → Refs: PRAC-3.1 to 3.7. Properties: P3, P7.
 
-- [ ] **5. Test that no word starves and a miss comes back**
+- [x] **5. Test that no word starves and a miss comes back**
   Add a small test helper in `practice.test.ts` (not exported) that simulates a child: pick, answer, update the card and session exactly as the engine will (`applyOutcome`, `afterPick`, `afterMiss`, `afterCorrect`), advance a fake clock. Use it for P1 and P4. Include the case of a pack of 2 words where one word is always missed.
   → Refs: PRAC-1.8, PRAC-2.7, PRAC-3.8. Properties: P1, P4.
 
-- [ ] **6. Implement `classifyCard`**
+- [x] **6. Implement `classifyCard`**
   Create `shared/logic/mastery.ts` with `Mastery`, the constants, and `classifyCard` as in `design.md` 4.2. Import `DAY_MS` from `srs.ts`.
   Tests `mastery.test.ts`: unit tests for each label and the boundaries (exactly 7 days, ease 2.0 and 1.99, streak 2 and 3, `intervalDays` 0, `lastMissedAt` absent / 0 / future, `undefined`). Property P8 with a reference implementation written from PRAC-4.2 to 4.5, not copied from the code.
   → Refs: PRAC-4.1 to 4.7. Properties: P8.
@@ -48,17 +48,17 @@ Rules for every task: TypeScript strict, no `any`, named exports only, `kebab-ca
 
 ## Phase 2 — Storage (in `web/src/lib/`)
 
-- [ ] **8. Card store interface, sanitiser and memory store**
+- [x] **8. Card store interface, sanitiser and memory store**
   Create `web/src/lib/card-store.ts` with `CardStore`, `sanitiseCard`, `createMemoryCardStore` as in `design.md` 6.1. The memory store keeps copies and returns cards sorted by word.
   Tests `card-store.test.ts`: unit tests for save/load/replace/delete; copies (changing a loaded card does not change the store); each `sanitiseCard` rule. Properties P9 and P10 (memory part), P13.
   → Refs: PRAC-5.1, 5.3, 5.5, 5.6, 5.9, 5.10. Properties: P9, P10, P13.
 
-- [ ] **9. IndexedDB store**
+- [x] **9. IndexedDB store**
   Create `web/src/lib/card-store-idb.ts` with `createIdbCardStore({ factory, openTimeoutMs })` and `CardStoreUnavailable` as in `design.md` 6.2: database `spellbound` version 1, store `cards`, key path `['packId','word']`, key range `[packId,'']` to `[packId,'\uffff']`, lazy shared open, timeout, `onblocked`, `versionchange` close. Do not import `fake-indexeddb` in this file.
   Tests `card-store-idb.test.ts`: import `IDBFactory` from `fake-indexeddb` in the test file only and use a fresh factory per test. Unit tests for round trip, replace, delete, key order, invalid records dropped on load, a factory whose `open` throws, a factory whose open never answers (fake timers advance `openTimeoutMs`). Properties P9, P10, P11 (compare with the memory store).
   → Refs: PRAC-5.2, 5.4, 5.5, 5.6, 5.9, PRAC-7.2, 7.4. Properties: P9, P10, P11.
 
-- [ ] **10. Fallback store**
+- [x] **10. Fallback store**
   Create `web/src/lib/card-store-fallback.ts` with `createFallbackCardStore(primary, memory)` as in `design.md` 6.3. After the first rejection of `primary`, use `memory` for every later call and repeat the failed call once on `memory`. A `null` primary means memory from the start. Allow one fixed `console.debug` line when it switches (no data).
   Tests `card-store-fallback.test.ts`: primary `null`; primary that rejects on the first load; on the first save; on delete; primary that works (no switch). Property P12 (store part).
   → Refs: PRAC-5.4, 5.7. Properties: P12.

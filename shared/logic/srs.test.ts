@@ -208,6 +208,12 @@ describe('srs — examples', () => {
     expect(card.streak).toBe(0);
   });
 
+  it('scheduleCorrect and scheduleIncorrect keep a given lastMissedAt', () => {
+    const card: SrsCard = { ...newCard, lastMissedAt: 12345 };
+    expect(scheduleCorrect(card, NOW).lastMissedAt).toBe(12345);
+    expect(scheduleIncorrect(card, NOW).lastMissedAt).toBe(12345);
+  });
+
   it('min interval is 1 — ease 1.3 and interval 1 stays at 1', () => {
     const card: SrsCard = { ...newCard, intervalDays: 1, easeFactor: 1.3 };
     // round(1 * 1.3) = 1, max(1, 1) = 1
