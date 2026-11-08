@@ -11,6 +11,9 @@ import type { UploadErrorStatus } from './api-client.js';
 
 export const MSG = {
   busy: 'The ghost is reading your list…',
+  busySlow: 'Messy lists take a little longer. Still reading…',
+  busyAlmost: 'Almost there…',
+  timeout: 'That took too long. Try again, or type the words yourself.',
   noWords: 'I could not find any words. Try a clearer photo, or type the words yourself.',
   badPhoto: 'That photo did not work. Try another photo.',
   generic: 'Something went wrong. Please try again.',
@@ -28,6 +31,10 @@ export const MSG = {
     'The photo is sent to our server and to an AI service to read the words. It is not saved.',
 } as const;
 
+/** When the busy line changes, in ms after the busy screen appears. */
+export const BUSY_SLOW_AFTER_MS = 8_000;
+export const BUSY_ALMOST_AFTER_MS = 20_000;
+
 function restText(retryAfterSec: number | undefined): string {
   if (retryAfterSec === undefined) return 'The ghost needs a rest. Please try again in a few minutes.';
   const minutes = Math.max(1, Math.ceil(retryAfterSec / 60));
@@ -37,7 +44,7 @@ function restText(retryAfterSec: number | undefined): string {
   return `The ghost needs a rest. Please try again in about ${hours} hours.`;
 }
 
-/** The fixed message for an upload error (`aborted` gives the cancel line). */
+/** The fixed message for an upload error (`aborted` gives the cancel line, `timeout` the too-long line). */
 export function uploadErrorMessage(status: UploadErrorStatus, retryAfterSec?: number): string {
   switch (status) {
     case 'bad_photo':
@@ -53,6 +60,8 @@ export function uploadErrorMessage(status: UploadErrorStatus, retryAfterSec?: nu
       return MSG.unavailable;
     case 'network':
       return MSG.network;
+    case 'timeout':
+      return MSG.timeout;
     case 'aborted':
       return MSG.cancelled;
   }

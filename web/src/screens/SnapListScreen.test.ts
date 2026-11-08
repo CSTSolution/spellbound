@@ -8,7 +8,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mountSnapListScreen, type SnapListDeps } from './SnapListScreen.js';
 import { mountParentScreen } from './ParentScreen.js';
-import type { UploadResult } from '../lib/api-client.js';
+import { createApiClient, TOKEN_KEY, type FetchLike, type UploadResult } from '../lib/api-client.js';
 import type { DownscaleResult } from '../lib/image-downscale.js';
 import { createCustomPackStore, type CustomPackStore } from '../lib/custom-packs.js';
 import { createSafeStorage, type StorageBackend } from '../lib/safe-storage.js';
@@ -92,8 +92,12 @@ function statusText(root: HTMLElement): string {
   return root.querySelector('.lcd-line')?.textContent ?? '';
 }
 
+/**
+ * Let pending promises settle WITHOUT moving the fake clock. (The old version
+ * ran every pending timer, which would now fire the busy-message timers.)
+ */
 async function flush(): Promise<void> {
-  await vi.runOnlyPendingTimersAsync();
+  await vi.advanceTimersByTimeAsync(0);
   await Promise.resolve();
 }
 
@@ -270,6 +274,178 @@ describe('SnapListScreen', () => {
     release({ kind: 'words', words: ['cat'] });
     await flush();
     expect(r.root.children).toHaveLength(0);
+  });
+});
+
+describe('SnapListScreen busy messages and timeout', () => {
+  const NEVER = (): Promise<UploadResult> => new Promise<UploadResult>(() => undefined);
+
+  /** Mount, pass the gate, choose a photo and let the busy screen appear (clock not moved). */
+  async function startBusy(r: Rig): Promise<void> {
+    passGate(r.root);
+    choose(fileInputs(r.root)[1]!, [photo()]);
+    await flush();
+  }
+
+  it('the busy line is the first text at 0 s, the second after 8 s, the third after 20 s', async () => {
+    const r = makeRig({ upload: NEVER });
+    await startBusy(r);
+    expect(statusText(r.root)).toBe(MSG.busy);
+    expect(statusText(r.root)).toBe('The ghost is reading your list…');
+
+    await vi.advanceTimersByTimeAsync(7_999);
+    expect(statusText(r.root)).toBe(MSG.busy);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(statusText(r.root)).toBe('Messy lists take a little longer. Still reading…');
+
+    await vi.advanceTimersByTimeAsync(11_999);
+    expect(statusText(r.root)).toBe(MSG.busySlow);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(statusText(r.root)).toBe('Almost there…');
+
+    await vi.advanceTimersByTimeAsync(10_000); // stays on the last line
+    expect(statusText(r.root)).toBe(MSG.busyAlmost);
+    r.teardown();
+  });
+
+  it('the busy line is announced by the role=status aria-live=polite element', async () => {
+    const r = makeRig({ upload: NEVER });
+    await startBusy(r);
+    const line = r.root.querySelector('.lcd-line--busy');
+    expect(line?.getAttribute('role')).toBe('status');
+    expect(line?.getAttribute('aria-live')).toBe('polite');
+    r.teardown();
+  });
+
+  it('a result at 10 s shows the review, and the busy text never changes again', async () => {
+    let release: (v: UploadResult) => void = () => undefined;
+    const r = makeRig({ upload: () => new Promise<UploadResult>((res) => (release = res)) });
+    await startBusy(r);
+    await vi.advanceTimersByTimeAsync(10_000);
+    const busyLine = r.root.querySelector('.lcd-line--busy');
+    expect(busyLine?.textContent).toBe(MSG.busySlow);
+
+    release({ kind: 'words', words: ['cat', 'dog'] });
+    await flush();
+    expect(r.root.querySelector('.word-review')).not.toBeNull();
+    expect(r.root.querySelector('.lcd-line--busy')).toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
+
+    await vi.advanceTimersByTimeAsync(60_000); // the 20 s timer must not run
+    expect(busyLine?.textContent).toBe(MSG.busySlow);
+    expect(r.root.textContent).not.toContain(MSG.busyAlmost);
+    r.teardown();
+  });
+
+  it('Cancel at 12 s stops the updates', async () => {
+    const r = makeRig({ upload: NEVER });
+    await startBusy(r);
+    await vi.advanceTimersByTimeAsync(12_000);
+    const busyLine = r.root.querySelector('.lcd-line--busy');
+    expect(busyLine?.textContent).toBe(MSG.busySlow);
+
+    buttonByText(r.root, 'Cancel').click();
+    expect(statusText(r.root)).toBe(MSG.cancelled);
+    expect(vi.getTimerCount()).toBe(0);
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(busyLine?.textContent).toBe(MSG.busySlow);
+    expect(statusText(r.root)).toBe(MSG.cancelled);
+    r.teardown();
+  });
+
+  it('destroy during busy leaves no pending timers and no later update', async () => {
+    const r = makeRig({ upload: NEVER });
+    await startBusy(r);
+    await vi.advanceTimersByTimeAsync(3_000);
+    const busyLine = r.root.querySelector('.lcd-line--busy');
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
+
+    r.teardown();
+    expect(vi.getTimerCount()).toBe(0);
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(busyLine?.textContent).toBe(MSG.busy);
+    expect(r.root.children).toHaveLength(0);
+  });
+
+  it('the photo shrinking step counts toward the busy time', async () => {
+    const r = makeRig({ upload: NEVER });
+    r.downscale.mockImplementation(
+      () =>
+        new Promise<DownscaleResult>((res) => {
+          setTimeout(() => res({ kind: 'ok', blob: JPEG, width: 10, height: 10, quality: 0.8 }), 9_000);
+        }),
+    );
+    await startBusy(r);
+    expect(r.upload).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(9_000);
+    expect(r.upload).toHaveBeenCalledTimes(1);
+    expect(statusText(r.root)).toBe(MSG.busySlow); // 9 s since the busy screen appeared
+    r.teardown();
+  });
+
+  it('a timeout shows the too-long line and offers "Type the words myself" as the main button', async () => {
+    const r = makeRig({ upload: async () => ({ kind: 'error', status: 'timeout' }) });
+    await startBusy(r);
+    expect(statusText(r.root)).toBe('That took too long. Try again, or type the words yourself.');
+    expect(statusText(r.root)).not.toBe(MSG.cancelled);
+    const manual = buttonByText(r.root, 'Type the words myself');
+    expect(manual.className).toContain('big-btn--primary');
+    expect(fileInputs(r.root)).toHaveLength(2);
+    expect(vi.getTimerCount()).toBe(0);
+    manual.click();
+    expect(r.root.querySelector('.word-review')).not.toBeNull();
+    r.teardown();
+  });
+
+  describe('with the real api client', () => {
+    const TOKEN = 'sb1.AAAAAAAAAAAAAAAAAAAAAA.1900000000.sigA_-';
+
+    /** A client whose fetch never answers, but aborts like a real fetch. */
+    function hungClient(): ReturnType<typeof createApiClient> {
+      const data = new Map<string, string>([[TOKEN_KEY, TOKEN]]);
+      const storage = createSafeStorage({
+        getItem: (k) => data.get(k) ?? null,
+        setItem: (k, v) => {
+          data.set(k, v);
+        },
+        removeItem: (k) => {
+          data.delete(k);
+        },
+      });
+      const fetch: FetchLike = (_url, init) =>
+        new Promise<Response>((_resolve, reject) => {
+          init.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), { once: true });
+        });
+      return createApiClient({ fetch, storage });
+    }
+
+    it('a hung server ends at 45 s with the timeout line and the manual button', async () => {
+      const client = hungClient();
+      const r = makeRig({ upload: (b, s) => client.uploadList(b, s) });
+      await startBusy(r);
+
+      await vi.advanceTimersByTimeAsync(44_999);
+      expect(statusText(r.root)).toBe(MSG.busyAlmost);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(statusText(r.root)).toBe(MSG.timeout);
+      expect(buttonByText(r.root, 'Type the words myself').className).toContain('big-btn--primary');
+      expect(vi.getTimerCount()).toBe(0);
+      r.teardown();
+    });
+
+    it('Cancel before 45 s still says "Stopped", never the timeout line', async () => {
+      const client = hungClient();
+      const r = makeRig({ upload: (b, s) => client.uploadList(b, s) });
+      await startBusy(r);
+      await vi.advanceTimersByTimeAsync(30_000);
+      buttonByText(r.root, 'Cancel').click();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(statusText(r.root)).toBe(MSG.cancelled);
+      expect(vi.getTimerCount()).toBe(0);
+      r.teardown();
+    });
   });
 });
 

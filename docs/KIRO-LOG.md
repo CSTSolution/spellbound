@@ -170,3 +170,16 @@ How Kiro was used while building Spellbound. This feeds the submission write-up,
 - **Follow-ups:**
   - **Latency:** the first call includes the provider's one-time schema compilation, but 20 s on the messy photo is long. The client's waiting state needs a friendly "the ghost is reading…" message, and the client timeout must allow at least 30 s.
   - Re-run with a real phone photo of a real school list before the demo.
+
+## 2026-11-08: bugfix spec `snap-slow-read` (a slow read looks frozen)
+- **Why:** the live test above read a clear list in 9.2 s, a messy one in 19.9 s and a short one in 2.0 s. The busy screen showed one static line the whole time, so 20 s looked frozen. And the client had no timeout at all: if the server or network hung, only Cancel ended the wait. The server's provider timeout is 30 s.
+- **Spec first:** `.kiro/specs/snap-slow-read/bugfix.md`, in the same format as `say-it-silent` (current and expected behaviour, reproduction, root cause, fix, tests).
+- **What changed (web only, the server is untouched):**
+  - The busy line now changes: "The ghost is reading your list…" at 0 s, "Messy lists take a little longer. Still reading…" after 8 s, "Almost there…" after 20 s. All are fixed strings in `snap-messages.ts`, announced by the existing `aria-live` element.
+  - `uploadList` has a 45 s deadline (30 s server timeout plus upload time), token request included. A new `'timeout'` status is separate from `'aborted'`, so Cancel still says "Stopped." and a timeout says "That took too long. Try again, or type the words yourself." with manual entry as the main button.
+  - Every timer is cleared on result, Cancel, timeout and destroy. One place does it (`cleanupStage`), which every stage change already goes through.
+  - Timers are injectable (`web/src/lib/clock.ts`). The parent's signal and the deadline are joined with a plain `AbortController` and listeners, with no `AbortSignal.any` or `AbortSignal.timeout`, because happy-dom support is uncertain.
+  - The downscale counts toward the busy messages but not toward the 45 s deadline.
+- **Tests:** fake-timer tests for the deadline, the messages and the screen, plus a fast-check property: for any response time from 0 to 60 s the outcome is words below 45 s and timeout from 45 s, and no timers remain.
+- **Side effect to know about:** the screen test's `flush()` helper ran every pending timer, which would now fire the busy timers early. It was changed to settle promises without moving the clock.
+- **Not run yet:** Kiro cannot run commands, so type-check and tests are for a human to run (`npm run typecheck && npm test`).

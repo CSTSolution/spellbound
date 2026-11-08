@@ -7,7 +7,9 @@
  *  - capture: privacy notice, "Take a photo", "Choose a photo", and
  *             "Type the words myself" (no network, SNAP-1.8). Errors show
  *             a fixed message and keep manual entry available (SNAP-4.4).
- *  - busy:    "The ghost is reading your list…" with Cancel (aborts).
+ *  - busy:    "The ghost is reading your list…" with Cancel (aborts). After
+ *             8 s and 20 s the line changes (fixed strings); the timers are
+ *             cleared on result, Cancel, timeout and destroy.
  *  - review:  WordReview.
  *  - saved:   confirmation, or the in-memory notice when storage failed.
  *
@@ -20,9 +22,10 @@
  */
 
 import type { ApiClient } from '../lib/api-client.js';
+import { defaultClock, type Clock } from '../lib/clock.js';
 import type { DownscaleResult } from '../lib/image-downscale.js';
 import { buildCustomPack, type CustomPackStore } from '../lib/custom-packs.js';
-import { MSG, uploadErrorMessage } from '../lib/snap-messages.js';
+import { BUSY_ALMOST_AFTER_MS, BUSY_SLOW_AFTER_MS, MSG, uploadErrorMessage } from '../lib/snap-messages.js';
 import { setText, textEl } from '../lib/dom-text.js';
 import { createParentGate, type ParentGateHandle } from '../components/ParentGate.js';
 import { createWordReview } from '../components/WordReview.js';
@@ -39,10 +42,13 @@ export type SnapListDeps = {
   random?: () => number;
   confirm?: (message: string) => boolean;
   now?: () => number;
+  /** Timers for the busy messages. Default: the global timers. */
+  clock?: Clock;
 };
 
 export function mountSnapListScreen(container: HTMLElement, deps: SnapListDeps): () => void {
   const random = deps.random ?? Math.random;
+  const clock = deps.clock ?? defaultClock;
 
   const root = document.createElement('div');
   root.className = 'snap';
@@ -51,8 +57,16 @@ export function mountSnapListScreen(container: HTMLElement, deps: SnapListDeps):
   let gate: ParentGateHandle | null = null;
   let inflight: AbortController | null = null;
   let alive = true;
+  let busyTimers: unknown[] = [];
+
+  /** Stop the busy-message timers. Safe to call at any time. */
+  function clearBusyTimers(): void {
+    for (const t of busyTimers) clock.clearTimeout(t);
+    busyTimers = [];
+  }
 
   function cleanupStage(): void {
+    clearBusyTimers(); // every stage change (result, Cancel, timeout, destroy) stops them
     gate?.destroy();
     gate = null;
   }
@@ -181,7 +195,7 @@ export function mountSnapListScreen(container: HTMLElement, deps: SnapListDeps):
       else showReview(result.words);
       return;
     }
-    const offerManual = result.status === 'unavailable' || result.status === 'network';
+    const offerManual = result.status === 'unavailable' || result.status === 'network' || result.status === 'timeout';
     showCapture(uploadErrorMessage(result.status, result.retryAfterSec), offerManual);
   }
 
@@ -204,6 +218,17 @@ export function mountSnapListScreen(container: HTMLElement, deps: SnapListDeps):
     actions.append(cancel);
     setStage([heading, status, actions], cancel);
     setText(status, MSG.busy);
+    // The line changes as time passes. The timers start here, so the
+    // downscale step counts. setStage (any later stage) clears them.
+    const later = (ms: number, text: string): void => {
+      busyTimers.push(
+        clock.setTimeout(() => {
+          if (alive) setText(status, text);
+        }, ms),
+      );
+    };
+    later(BUSY_SLOW_AFTER_MS, MSG.busySlow);
+    later(BUSY_ALMOST_AFTER_MS, MSG.busyAlmost);
   }
 
   // ── Review ─────────────────────────────────────────────────────────────

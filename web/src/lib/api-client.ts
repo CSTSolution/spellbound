@@ -13,6 +13,9 @@
  *   server either.
  *
  * The token is sent only to /api/wordlist and never shown (SNAP-3.3).
+ * `uploadList` has a 45 s deadline from its start (token request included);
+ * passing it gives the `timeout` status, distinct from the parent's Cancel
+ * (`aborted`). The downscale step happens before this and is not counted.
  * This module is used only by the Snap a list flow (SNAP-4.5).
  *
  * Refs: SNAP-3.1 to SNAP-3.4, SNAP-4.1, SNAP-4.3, SNAP-4.5, SNAP-7.2;
@@ -21,8 +24,11 @@
 
 import { finaliseWords } from '../../../shared/logic/word-list.js';
 import type { SafeStorage } from './safe-storage.js';
+import { defaultClock, type Clock } from './clock.js';
 
 export const TOKEN_KEY = 'spellbound-device-token';
+/** Client deadline for one upload, token request included. The server's own provider timeout is 30 s. */
+export const UPLOAD_DEADLINE_MS = 45_000;
 const TOKEN_RE = /^sb1\.[A-Za-z0-9_-]+\.\d+\.[A-Za-z0-9_-]+$/;
 const TOKEN_MAX = 200;
 const RETRY_AFTER_MAX = 86_400;
@@ -35,6 +41,7 @@ export type UploadErrorStatus =
   | 'unavailable' // 503
   | 'network' // fetch threw
   | 'aborted' // the parent pressed Cancel
+  | 'timeout' // the 45 s client deadline passed
   | 'server'; // any other status
 
 export type UploadResult =
@@ -50,6 +57,10 @@ export type ApiClientDeps = {
   storage: SafeStorage;
   /** Default `/api` (Vite proxies it in dev). */
   base?: string;
+  /** Timers for the upload deadline. Default: the global timers. */
+  clock?: Clock;
+  /** Deadline for `uploadList` in ms. Default `UPLOAD_DEADLINE_MS`. */
+  deadlineMs?: number;
 };
 
 export type ApiClient = {
@@ -118,6 +129,8 @@ function isAbort(signal: AbortSignal | undefined, error: unknown): boolean {
 
 export function createApiClient(deps: ApiClientDeps): ApiClient {
   const base = deps.base ?? '/api';
+  const clock = deps.clock ?? defaultClock;
+  const deadlineMs = deps.deadlineMs ?? UPLOAD_DEADLINE_MS;
   let memoryToken: string | null = null;
 
   function forgetToken(): void {
@@ -180,7 +193,8 @@ export function createApiClient(deps: ApiClientDeps): ApiClient {
     }
   }
 
-  async function uploadList(image: Blob, signal?: AbortSignal): Promise<UploadResult> {
+  /** The upload steps (token, send, one 401 retry). `signal` aborts every step. */
+  async function uploadSteps(image: Blob, signal: AbortSignal): Promise<UploadResult> {
     for (let attempt = 0; attempt < 2; attempt += 1) {
       if (signal?.aborted === true) return { kind: 'error', status: 'aborted' };
       const t = await getToken(signal);
@@ -208,6 +222,37 @@ export function createApiClient(deps: ApiClientDeps): ApiClient {
       return { kind: 'words', words: finaliseWords(strings) };
     }
     return { kind: 'error', status: 'unauthorized' };
+  }
+
+  /**
+   * Upload with a deadline that starts now and covers the token request.
+   * The parent's signal and the deadline are joined with a plain
+   * AbortController (no AbortSignal.any / AbortSignal.timeout). Timer and
+   * listener are always removed before returning.
+   */
+  async function uploadList(image: Blob, signal?: AbortSignal): Promise<UploadResult> {
+    if (signal?.aborted === true) return { kind: 'error', status: 'aborted' };
+
+    const ctrl = new AbortController();
+    const state = { timedOut: false };
+    const onParentAbort = (): void => ctrl.abort();
+    signal?.addEventListener('abort', onParentAbort, { once: true });
+    const timer = clock.setTimeout(() => {
+      state.timedOut = true;
+      ctrl.abort();
+    }, deadlineMs);
+
+    try {
+      const result = await uploadSteps(image, ctrl.signal);
+      // Our own abort, not the parent's Cancel, means the deadline passed.
+      if (result.kind === 'error' && result.status === 'aborted' && state.timedOut && !isAborted(signal)) {
+        return { kind: 'error', status: 'timeout' };
+      }
+      return result;
+    } finally {
+      clock.clearTimeout(timer);
+      signal?.removeEventListener('abort', onParentAbort);
+    }
   }
 
   return { getToken, uploadList };
