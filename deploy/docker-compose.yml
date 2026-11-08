@@ -1,0 +1,99 @@
+# Spellbound on the shared VPS. See docs/OPS.md and .kiro/specs/deployment/design.md.
+#
+# The build context below is "..": this file sits in deploy/ in the repository.
+# deploy.sh puts a copy next to .env on the server and rewrites each
+# "context: .." line to "context: ./repo". Keep exactly that form.
+#
+# Memory is the limit on this box (no swap): every service has mem_limit.
+# No ports are published. Caddy reaches the API as spellbound-net:3001.
+
+name: spellbound
+
+services:
+  # Owns the network namespace only. The API and the voice worker join it, so the
+  # worker's loopback-only listener is reachable by the API at 127.0.0.1, and either
+  # of them can restart alone. Restart THIS container only with the other two (OPS.md).
+  spellbound-net:
+    image: alpine:3.24.4
+    container_name: spellbound-net
+    command: ["sleep", "infinity"]
+    init: true
+    mem_limit: 16m
+    restart: unless-stopped
+    networks:
+      - cst_default
+
+  spellbound:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.api
+    image: spellbound-api:latest
+    container_name: spellbound
+    network_mode: service:spellbound-net
+    env_file: .env
+    environment:
+      # 0.0.0.0 so Caddy can reach the port. Only containers on cst_default can.
+      HOST: "0.0.0.0"
+      PORT: "3001"
+      VOICE_WORKER_URL: "http://127.0.0.1:8790"
+      BUDGET_FILE: /data/budget.json
+      VOICE_CACHE_DIR: /data/voice
+      # Read-only root: do not let tsx write its compile cache (the /tmp below is a second guard).
+      TSX_DISABLE_CACHE: "1"
+      TMPDIR: /tmp
+    volumes:
+      - ./data:/data
+    tmpfs:
+      - /tmp:size=32m,mode=1777
+    read_only: true
+    mem_limit: 256m
+    restart: unless-stopped
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      # Any unknown /api path answers 404 from the app itself: no token, no AI call, no spend.
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3001/api/ping').then(r=>process.exit(r.status===404?0:1),()=>process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+  spellbound-voice:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.voice
+    image: spellbound-voice:latest
+    container_name: spellbound-voice
+    network_mode: service:spellbound-net
+    environment:
+      KOKORO_MODEL_DIR: /models
+      VOICE_WORKER_PORT: "8790"
+    volumes:
+      - ./models:/models:ro
+    mem_limit: 1g
+    memswap_limit: 1g
+    restart: unless-stopped
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8790/health', timeout=4).status == 200 else 1)"
+      interval: 30s
+      timeout: 6s
+      retries: 3
+      start_period: 90s
+
+networks:
+  cst_default:
+    external: true

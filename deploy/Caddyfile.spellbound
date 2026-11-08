@@ -1,0 +1,53 @@
+# Site block for the shared Caddy (container cst-caddy, network cst_default).
+# Add it to the shared Caddyfile (paste it or import it), then validate and reload.
+# Adapted from .kiro/specs/pwa-offline/design.md section 13. See docs/OPS.md.
+
+spellbound.cstsolution.com {
+	encode zstd gzip
+
+	header {
+		X-Robots-Tag "noindex, nofollow, noarchive"
+		-Server
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		Permissions-Policy "camera=(self), microphone=(), geolocation=()"
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; font-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+	}
+
+	# 1. API first: any method, /api and everything under it.
+	#    The server reads the client address from X-Client-IP only (guard rule 2).
+	#    {client_ip} is the TCP peer here: no trusted_proxies is set for this site, so
+	#    Caddy does not read X-Forwarded-For. header_up replaces any value sent by the client.
+	#    If the upstream container is restarting, retry the connection for up to 15 s.
+	@api path /api /api/*
+	handle @api {
+		reverse_proxy spellbound-net:3001 {
+			header_up X-Client-IP {client_ip}
+			lb_try_duration 15s
+			lb_try_interval 500ms
+		}
+	}
+
+	# 2. Everything else is static files. A missing file is a real 404; the app has
+	#    one page, and the service worker answers offline navigation by itself.
+	handle {
+		root * /srv/sites/spellbound
+
+		# Worker, manifest and shell: always revalidate, or an update is seen late.
+		@revalidate path /sw.js /manifest.webmanifest /index.html /
+		header @revalidate Cache-Control "no-cache"
+
+		# Hashed build output never changes under the same name.
+		@hashed path /assets/*
+		header @hashed Cache-Control "public, max-age=31536000, immutable"
+
+		# Unhashed files: one day.
+		@unhashed path /icons/* /audio/*
+		header @unhashed Cache-Control "public, max-age=86400"
+
+		@manifest path /manifest.webmanifest
+		header @manifest Content-Type "application/manifest+json"
+
+		file_server
+	}
+}

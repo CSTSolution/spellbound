@@ -1,0 +1,14 @@
+# Build context for deploy/Dockerfile.api and deploy/Dockerfile.voice.
+# The deploy script only sends the files the images need; this is the second fence.
+node_modules
+**/node_modules
+dist
+.git
+.env*
+**/.env*
+web/public/audio
+server/data
+coverage
+
+# Tests are not needed at run time.
+**/*.test.ts

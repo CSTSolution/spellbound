@@ -1,0 +1,24 @@
+# Spellbound voice worker (Kokoro). Build context: the repository root.
+# The model files are not in the image; compose mounts them read-only at /models.
+FROM python:3.12.16-slim
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
+
+# uid 1000 matches the owner of the model files and of the data folder on the host.
+RUN useradd --uid 1000 --create-home --shell /usr/sbin/nologin app
+
+WORKDIR /app
+
+COPY voice-worker/requirements.txt voice-worker/requirements.txt
+RUN pip install --no-cache-dir -r voice-worker/requirements.txt
+
+COPY voice-worker/worker.py voice-worker/voice_core.py ./
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1
+
+USER 1000
+
+CMD ["python", "worker.py"]
