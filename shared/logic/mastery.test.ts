@@ -54,6 +54,13 @@ describe('mastery — examples', () => {
     expect(classifyCard(makeCard({ easeFactor: 1.99 }), NOW)).toBe('tricky');
   });
 
+  it('float noise around the cutoff does not change the label (PV-8.3)', () => {
+    expect(classifyCard(makeCard({ easeFactor: 1.9999999999999998 }), NOW)).toBe('learning');
+    expect(classifyCard(makeCard({ easeFactor: 2.0999999999999996 }), NOW)).toBe('learning');
+    expect(classifyCard(makeCard({ easeFactor: 1.99 }), NOW)).toBe('tricky');
+    expect(classifyCard(makeCard({ easeFactor: 2.0 }), NOW)).toBe('learning');
+  });
+
   it('lastMissedAt absent or 0 means never missed', () => {
     expect(classifyCard(makeCard({ streak: 4 }), NOW)).toBe('mastered');
     expect(classifyCard(makeCard({ streak: 4, lastMissedAt: 0 }), NOW)).toBe('mastered');
@@ -78,7 +85,7 @@ function reference(card: SrsCard | undefined, now: number): Mastery {
   if (card === undefined) return 'new';
   const everMissed = card.lastMissedAt !== undefined && card.lastMissedAt !== 0;
   const ageMs = everMissed ? now - (card.lastMissedAt as number) : Infinity;
-  const tricky = ageMs < 7 * 24 * 60 * 60 * 1000 || card.easeFactor < 2.0;
+  const tricky = ageMs < 7 * 24 * 60 * 60 * 1000 || Math.round(card.easeFactor * 100) / 100 < 2.0;
   if (tricky) return 'tricky';
   if (card.intervalDays === 0) return 'new';
   return card.streak >= 3 ? 'mastered' : 'learning';
@@ -111,7 +118,7 @@ describe('mastery — property P8', () => {
         expect(got).toBe(reference(card, now));
         if (got === 'mastered') {
           expect(card.streak).toBeGreaterThanOrEqual(3);
-          expect(card.easeFactor).toBeGreaterThanOrEqual(2.0);
+          expect(card.easeFactor).toBeGreaterThanOrEqual(1.995); // rounds to 2.0 or more (PV-8.3)
         }
       }),
     );
@@ -124,5 +131,20 @@ describe('mastery — property P8', () => {
       }),
     );
     expect(classifyCard(undefined, 0)).toBe('new');
+  });
+});
+
+describe('mastery — PV-P6 cutoff safe against float noise', () => {
+  it('a card at k/100 plus tiny noise is tricky if and only if k < 200', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 130, max: 250 }),
+        fc.oneof(fc.constant(0), fc.double({ min: -1e-9, max: 1e-9, noNaN: true })),
+        (k, d) => {
+          const card = makeCard({ easeFactor: k / 100 + d, streak: 5, intervalDays: 10 });
+          expect(classifyCard(card, NOW) === 'tricky').toBe(k < 200);
+        },
+      ),
+    );
   });
 });

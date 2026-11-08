@@ -46,7 +46,7 @@ export function newCard(packId: string, word: string): SrsCard {
   return { packId, word, intervalDays: 0, easeFactor: 2.5, dueAt: 0, streak: 0 };
 }
 
-/** The card after one answer. A missed answer also records `lastMissedAt`. */
+/** The card after one answer. Both outcomes set `lastSeenAt`; a miss also sets `lastMissedAt`. */
 export function applyOutcome(
   card: SrsCard | undefined,
   packId: string,
@@ -56,9 +56,9 @@ export function applyOutcome(
 ): SrsCard {
   const base = card ?? newCard(packId, word);
   if (outcome === 'correct') {
-    return scheduleCorrect(base, now);
+    return { ...scheduleCorrect(base, now), lastSeenAt: now };
   }
-  return { ...scheduleIncorrect(base, now), lastMissedAt: now };
+  return { ...scheduleIncorrect(base, now), lastMissedAt: now, lastSeenAt: now };
 }
 
 export function emptySession(): SrsSession {

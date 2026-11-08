@@ -17,15 +17,27 @@ export const MIN_EASE = 1.3;
 export const MAX_EASE = 2.5;
 
 /**
+ * Round an ease factor to 2 decimals. Idempotent. Used by the schedulers and
+ * by `classifyCard`, so float noise (2.0999999999999996) never changes a label.
+ */
+export function roundEase(x: number): number {
+  return Math.round(x * 100) / 100;
+}
+
+function clampEase(x: number): number {
+  return Math.min(MAX_EASE, Math.max(MIN_EASE, x));
+}
+
+/**
  * Schedule a card after a correct answer.
  *
  * - `newInterval = max(1, round(intervalDays * easeFactor))`
- * - `easeFactor` increases by 0.1, capped at MAX_EASE
+ * - `easeFactor` increases by 0.1, rounded to 2 decimals, capped at MAX_EASE
  * - `streak` increments by 1
  * - `dueAt = now + newInterval * DAY_MS`
  */
 export function scheduleCorrect(card: SrsCard, now: number): SrsCard {
-  const newEase = Math.min(MAX_EASE, card.easeFactor + 0.1);
+  const newEase = clampEase(roundEase(card.easeFactor + 0.1));
   const newInterval = Math.max(1, Math.round(card.intervalDays * card.easeFactor));
 
   return {
@@ -41,12 +53,12 @@ export function scheduleCorrect(card: SrsCard, now: number): SrsCard {
  * Schedule a card after an incorrect answer.
  *
  * - `newInterval = 1` (reset to the shortest bucket)
- * - `easeFactor = max(MIN_EASE, easeFactor - 0.2)`
+ * - `easeFactor = max(MIN_EASE, easeFactor - 0.2)`, rounded to 2 decimals
  * - `streak = 0`
  * - `dueAt = now + DAY_MS`
  */
 export function scheduleIncorrect(card: SrsCard, now: number): SrsCard {
-  const newEase = Math.max(MIN_EASE, card.easeFactor - 0.2);
+  const newEase = clampEase(roundEase(card.easeFactor - 0.2));
 
   return {
     ...card,

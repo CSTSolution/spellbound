@@ -48,6 +48,7 @@ export function sanitiseCard(raw: unknown, packId: string): SrsCard | null {
     const dueAt = r['dueAt'];
     const streak = r['streak'];
     const lastMissedAt = r['lastMissedAt'];
+    const lastSeenAt = r['lastSeenAt'];
 
     if (r['packId'] !== packId) return null;
     if (typeof word !== 'string' || word.length < 1 || word.length > MAX_WORD_LENGTH) return null;
@@ -67,6 +68,10 @@ export function sanitiseCard(raw: unknown, packId: string): SrsCard | null {
     if (lastMissedAt !== undefined) {
       if (!isNonNegativeFinite(lastMissedAt)) return null;
       card.lastMissedAt = lastMissedAt;
+    }
+    if (lastSeenAt !== undefined) {
+      if (!isNonNegativeFinite(lastSeenAt)) return null;
+      card.lastSeenAt = lastSeenAt;
     }
     return card;
   } catch {

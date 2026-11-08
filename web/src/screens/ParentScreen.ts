@@ -7,6 +7,8 @@
  * place; leaving the parent area tears everything down, so the parent gate
  * resets (SNAP-1.7).
  *
+ * The Progress section (parent-view) sits between the actions and the lists.
+ *
  * Pack titles come from storage and are written with setText only (SNAP-7.1).
  *
  * Refs: SNAP-1.1, SNAP-1.7, SNAP-6.9; design 4.4.
@@ -14,11 +16,14 @@
 
 import type { CustomPackStore } from '../lib/custom-packs.js';
 import { setText, textEl } from '../lib/dom-text.js';
+import { PROGRESS_MSG, mountProgressSection, type ProgressSectionDeps } from './ProgressSection.js';
 
 export type ParentScreenDeps = {
   packs: CustomPackStore;
   /** Mount Snap a list into `container`; call `onExit` to come back. Returns a teardown. */
   mountSnap: (container: HTMLElement, onExit: () => void) => () => void;
+  /** Dependencies of the Progress section (parent-view). */
+  progress: ProgressSectionDeps;
   onBack: () => void;
   confirm?: (message: string) => boolean;
 };
@@ -43,14 +48,25 @@ export function mountParentScreen(container: HTMLElement, deps: ParentScreenDeps
 
   let snapTeardown: (() => void) | null = null;
   let unsubPacks: (() => void) | null = null;
+  let progressTeardown: (() => void) | null = null;
 
   function closeSnap(): void {
     snapTeardown?.();
     snapTeardown = null;
   }
 
+  function closeProgress(): void {
+    try {
+      progressTeardown?.();
+    } catch {
+      // Leaving the area must always work.
+    }
+    progressTeardown = null;
+  }
+
   function showHome(): void {
     closeSnap();
+    closeProgress();
     unsubPacks?.();
 
     const heading = textEl('h1', 'panel-title', PARENT_MSG.title);
@@ -110,13 +126,24 @@ export function mountParentScreen(container: HTMLElement, deps: ParentScreenDeps
     renderList();
     unsubPacks = deps.packs.subscribe(renderList);
 
-    card.replaceChildren(heading, intro, actions, listsTitle, list, status);
+    // The Progress section sits between the actions and the lists. If it cannot
+    // be built, the rest of the area still works (PV-6.5).
+    const progressHost = document.createElement('div');
+    try {
+      progressTeardown = mountProgressSection(progressHost, deps.progress);
+    } catch {
+      progressTeardown = null;
+      progressHost.replaceChildren(textEl('p', 'panel-text', PROGRESS_MSG.unavailable));
+    }
+
+    card.replaceChildren(heading, intro, actions, progressHost, listsTitle, list, status);
     heading.focus();
   }
 
   function showSnap(): void {
     unsubPacks?.();
     unsubPacks = null;
+    closeProgress();
     card.replaceChildren();
     snapTeardown = deps.mountSnap(card, showHome);
   }
@@ -125,6 +152,7 @@ export function mountParentScreen(container: HTMLElement, deps: ParentScreenDeps
 
   return () => {
     closeSnap();
+    closeProgress();
     unsubPacks?.();
     shell.remove();
   };

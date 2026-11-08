@@ -8,7 +8,8 @@
  *
  * Import order: styles first so Vite bundles them into the CSS output.
  *
- * Refs: SNAP-1.1, SNAP-6.3, SNAP-6.4, SNAP-6.10; snap-a-list design 4.4.
+ * Refs: SNAP-1.1, SNAP-6.3, SNAP-6.4, SNAP-6.10; snap-a-list design 4.4;
+ * PV-6.2 (one card store shared by the practice engine and the Progress section).
  */
 
 import './styles/tokens.css';
@@ -71,8 +72,10 @@ if (settings.getState().quietMode) {
 // Practice engine (cards on this device only: IndexedDB, else memory)
 // ---------------------------------------------------------------------------
 
+const cardStore = createDefaultCardStore();
+
 const practice = createPracticeEngine({
-  store: createDefaultCardStore(),
+  store: cardStore,
   clock: defaultClock,
   now: () => Date.now(),
   random: Math.random,
@@ -173,6 +176,15 @@ function showParent(): void {
     mountParentScreen(el, {
       packs: customPacks,
       onBack: () => showToy(false),
+      progress: {
+        cards: cardStore,
+        listPacks: () => listPacks(customPacks.list()),
+        subscribePacks: (listener) => customPacks.subscribe(listener),
+        lastPackId: () => currentPackId,
+        now: () => Date.now(),
+        clock: defaultClock,
+        forgetPack: (id) => practice.deletePack(id),
+      },
       mountSnap: (container, onExit) =>
         mountSnapListScreen(container, {
           api,

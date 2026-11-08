@@ -194,8 +194,8 @@ Helpers (pure, exported for tests): `moreText(n)` → "and 3 more"; `countText(l
 <section class="progress">                      (container child)
   <h2>Progress</h2>
   <p>Progress stays on this device.</p>
-  <label for="progress-pack">Word list</label>
-  <select id="progress-pack">… <option value=id>title</option> …</select>
+  <label for="progress-pack" class="field-label">Word list</label>
+  <select id="progress-pack" class="pack-picker__select progress__select">… <option value=id>packLabel(pack)</option> …</select>
   <p role="status" aria-live="polite" class="status-line"></p>   ← loading / unavailable / reset messages
   <div class="progress__body">                                    ← replaced on each render
     <h3>How it is going</h3>
@@ -216,6 +216,8 @@ Helpers (pure, exported for tests): `moreText(n)` → "and 3 more"; `countText(l
 
 All titles and words are placed with `setText`/`textEl` (no `innerHTML`, no `insertAdjacentHTML`). The `id` of the select is a fixed string. Option `value` is set as a property (`option.value = pack.id`), never as markup.
 
+Code check (task 1): the toy's picker (`PackPicker.ts`) writes `packLabel(pack)` (the title, plus the text marker "(my list)" for custom packs) in two `optgroup`s. The section uses the same `packLabel` text so titles match (PV-1.2), in one flat list in the same order; the marker keeps custom lists apart without colour. Form controls do not inherit the page font, so the select reuses the existing `pack-picker__select` class: it already has the UI font and the dyslexia-font override in `parent.css`. The label reuses `field-label` (`pack-picker__label` is white, for the dark toy bar).
+
 ### 5.3 State and flow
 
 State: `selectedId: string`, `token: number`, `torn: boolean`, `summary: PackSummary | null`.
@@ -228,7 +230,7 @@ State: `selectedId: string`, `token: number`, `torn: boolean`, `summary: PackSum
 - Packs changed (`subscribePacks`): rebuild the options. If `selectedId` still exists, keep it and do nothing else; if it is gone, `show(defaultId())`.
 - Teardown: `torn = true`; `token++`; unsubscribe; remove the section. A pending load or delete still completes in the store; its result is dropped.
 
-`reset` and `load` never throw out of the event handler. The Reset button is disabled while a reset is running (`disabled` property), so two clicks cannot start two resets.
+`reset` and `load` never throw out of the event handler. While a reset is running the Reset button gets `aria-disabled="true"` (not the `disabled` property, which would drop keyboard focus) and further clicks are ignored, so two clicks cannot start two resets.
 
 ### 5.4 Status region
 
@@ -281,12 +283,12 @@ progress: {
 
 Rules go in the stylesheet that holds `.pack-list` (the implementer finds it with a search). They use the existing shell classes (`panel-subtitle`, `big-btn`, `status-line`).
 
-- `.progress select`: `min-height: 48px`, `width: 100%`, `font-size: 1rem` (16 px or more), inherits `font-family`. Visible focus ring: reuse the project's focus style.
+- `.progress select`: `min-height: 48px`, `width: 100%`, `font-size: 1rem` (16 px or more). The element carries the existing `pack-picker__select` class (UI font; dyslexia override already in `parent.css`) plus `progress__select`. Visible focus ring: the global `:focus-visible` rule in `base.css`.
 - `.progress__row`: `display: grid; grid-template-columns: 1fr; gap: 4px;` so label and bar stack at 320 px; at wider widths the same layout is fine.
 - `.progress__bar`: `display: block; height: 12px; border-radius: 6px;` with a border (not colour alone) and a darker track; `.progress__fill` is a block with `height: 100%`. No `transition`. Fill and track keep 3:1 contrast against each other and against the card background.
 - `.progress__words li`, labels, titles: `overflow-wrap: anywhere`.
-- Reset button: reuses `big-btn` (at least 44 px).
-- No `font-family` is set anywhere in the section, so the dyslexia font option (which changes the page font) applies.
+- Reset button: reuses `big-btn` (at least 48 px). `big-btn` has the shared 80 ms key-press transition; `base.css` already switches transitions off under reduced motion (OS and in-app), and the section adds none of its own.
+- The new rules set no `font-family`: text inherits the page font, and the select gets the dyslexia font through the existing `pack-picker__select` rule.
 - No motion rules are needed because nothing moves (PV-10.3).
 
 ## 8. Correctness properties (fast-check)
@@ -313,7 +315,7 @@ Rules go in the stylesheet that holds `.pack-list` (the implementer finds it wit
 
 **PV-P10 — Stale loads are discarded.** The section with a fake store whose `loadPack` results are held as controllable promises, and a fake clock. For any interleaving of: choose pack A, choose pack B, resolve/reject A's load, resolve/reject B's load, advance the clock past the limit, reset, tear down: the screen never shows the summary of a pack other than the currently chosen one; after teardown no node is changed and nothing throws; a result for an older token never replaces a newer one. (PV-6.6, PV-7.8)
 
-**PV-P11 — Text from storage is text.** For titles and words generated by `fc.string()` and by hostile samples (`<img src=x onerror=alert(1)>`, `</select><script>`, very long strings): after render, the section contains no `img`, `script` or other element that was not created by the code, each pack title appears as the text of exactly one `option`, and each listed word appears as the text of one `li`. (PV-1.6, PV-3.5)
+**PV-P11 — Text from storage is text.** For titles and words generated by `fc.string()` and by hostile samples (`<img src=x onerror=alert(1)>`, `</select><script>`, very long strings): after render, the section contains no `img`, `script` or other element that was not created by the code, each pack's label (`packLabel`: the title, plus "(my list)" for custom packs) appears as the text of exactly one `option`, and each listed word appears as the text of one `li`. (PV-1.6, PV-3.5)
 
 **PV-P12 — Stored card with `lastSeenAt`.** For any valid card with `lastSeenAt` (finite, ≥ 0): `sanitiseCard` returns an equal card and a save/load round trip in the memory store keeps it. For `lastSeenAt` that is negative, `NaN`, `Infinity`, or a string: `sanitiseCard` returns `null`. Unknown extra fields are still dropped. (PV-9.1)
 

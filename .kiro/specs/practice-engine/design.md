@@ -369,8 +369,10 @@ No error text is shown to the child in any case. Errors are not logged with card
 
 1. The 500 ms wait before the first word of a pack: is a short "waiting" look on the LCD enough, or should the first word be offered at once and cards merged later? This design chooses the wait (D8) for simplicity.
 2. Words that appear in a pack with different case (for example "Monday" and "monday") are two cards. Packs from snap-a-list are lowercased by `clean()`, and built-in packs are written once, so this is not expected to happen. Normalising the key is left for later.
-3. A "reset progress" action for built-in packs is needed in the parent view spec.
+3. A "reset progress" action for built-in packs is needed in the parent view spec. **Done by `parent-view`** (PV-7).
 
-### Note for the parent view spec (task 17)
+### Note for the parent view spec (task 17) — done by `parent-view`
 
-The parent view spec does not exist yet. When it is written: progress labels (`new`, `learning`, `tricky`, `mastered`) come from `classifyCard(card, now)` in `shared/logic/mastery.ts`, and the cards come from `CardStore.loadPack(packId)` (use the same store instance as the engine, built by `createDefaultCardStore()`, so memory-fallback cards are visible too). The parent view adds no storage of its own (PRAC-4.7, PRAC-9.1) and needs the reset-progress action from open question 3.
+Done by `.kiro/specs/parent-view`. That spec uses `classifyCard(card, now)` for the labels and the same `CardStore` instance as the engine (`main.ts` now builds `cardStore` once and gives it to both), adds no storage of its own apart from the optional card field `lastSeenAt` (PV-9.1), and provides the reset-progress action (PV-7).
+
+`srs.ts` now rounds `easeFactor` to 2 decimals (`roundEase`, PV-8). This replaces D1 ("`srs.ts` is not changed") and PRAC-1.5 for the `easeFactor` line only; `intervalDays`, `streak` and `dueAt` rules are unchanged. `classifyCard` compares the rounded ease (PV-8.3).

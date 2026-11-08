@@ -53,10 +53,10 @@ describe('idb card store — examples', () => {
     expect(await freshStore().loadPack('nope')).toEqual([]);
   });
 
-  it('save then load round-trips, including lastMissedAt', async () => {
+  it('save then load round-trips, including lastMissedAt and lastSeenAt', async () => {
     const store = freshStore();
-    await store.saveCard(makeCard({ lastMissedAt: 555 }));
-    expect(await store.loadPack('level-1')).toEqual([makeCard({ lastMissedAt: 555 })]);
+    await store.saveCard(makeCard({ lastMissedAt: 555, lastSeenAt: 600 }));
+    expect(await store.loadPack('level-1')).toEqual([makeCard({ lastMissedAt: 555, lastSeenAt: 600 })]);
   });
 
   it('a later save of the same key replaces the earlier one', async () => {

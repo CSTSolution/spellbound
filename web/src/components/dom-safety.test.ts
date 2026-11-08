@@ -104,6 +104,17 @@ describe('P-DOM-1: hostile text renders as text only', () => {
       const teardown = mountParentScreen(root, {
         packs: fakeStore([hostilePack(title)]),
         mountSnap: () => () => undefined,
+        // In-memory fakes: loads never settle, no IndexedDB.
+        progress: {
+          cards: { loadPack: () => new Promise<never>(() => undefined), deletePack: () => Promise.resolve() },
+          listPacks: () => [],
+          subscribePacks: () => () => undefined,
+          lastPackId: () => 'level-1',
+          now: () => 0,
+          clock: { setTimeout: () => 0, clearTimeout: () => undefined },
+          forgetPack: () => undefined,
+          confirm: () => true,
+        },
         onBack: () => undefined,
         confirm: () => false,
       });

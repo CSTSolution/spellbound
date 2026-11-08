@@ -162,7 +162,7 @@ Related: `docs/BRIEF.md` item 5; `.kiro/steering/product.md` (tone, kid-safety r
 
 **PV-11.2** THE section SHALL be tested with a fake `CardStore`, a fake clock and a fixed `now`: no network, no real timers longer than a few ms, no `Math.random`.
 
-**PV-11.3** THE existing tests of `srs`, `practice`, `mastery`, `card-store` and `ParentScreen` SHALL be updated for PV-4, PV-8 and the new `ParentScreen` dependency, not deleted.
+**PV-11.3** THE existing tests of `srs`, `practice`, `mastery` and `card-store` SHALL be updated for PV-4 and PV-8, not deleted. `ParentScreen` had no test file when this spec was implemented, so `ParentScreen.test.ts` is added for the new dependency (PV-6.5, PV-9.6).
 
 ## PV-12 Out of scope
 

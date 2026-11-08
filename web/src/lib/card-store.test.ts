@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import * as fc from 'fast-check';
 import { createMemoryCardStore, sanitiseCard } from './card-store.js';
+import { summarisePack } from '../../../shared/logic/pack-summary.js';
 import type { SrsCard } from '../../../shared/types/index.js';
 
 function makeCard(over: Partial<SrsCard> = {}): SrsCard {
@@ -29,8 +30,13 @@ const validCardArb: fc.Arbitrary<SrsCard> = fc
     dueAt: fc.integer({ min: 0, max: 2_000_000_000_000 }),
     streak: fc.integer({ min: 0, max: 100 }),
     lastMissed: fc.option(fc.integer({ min: 0, max: 2_000_000_000_000 }), { nil: undefined }),
+    lastSeen: fc.option(fc.integer({ min: 0, max: 2_000_000_000_000 }), { nil: undefined }),
   })
-  .map(({ lastMissed, ...rest }) => (lastMissed === undefined ? rest : { ...rest, lastMissedAt: lastMissed }));
+  .map(({ lastMissed, lastSeen, ...rest }) => ({
+    ...rest,
+    ...(lastMissed === undefined ? {} : { lastMissedAt: lastMissed }),
+    ...(lastSeen === undefined ? {} : { lastSeenAt: lastSeen }),
+  }));
 
 /** Keep the last card for each (packId, word), as a store would. */
 function lastWins(cards: readonly SrsCard[]): Map<string, SrsCard> {
@@ -152,6 +158,15 @@ describe('sanitiseCard — rules', () => {
     expect(sanitiseCard(makeCard(), 'level-1')).not.toBeNull();
   });
 
+  it('keeps a valid lastSeenAt, accepts an absent one, drops the record for an invalid one (PV-9.1)', () => {
+    expect(sanitiseCard(makeCard({ lastSeenAt: 0 }), 'level-1')).toEqual(makeCard({ lastSeenAt: 0 }));
+    expect(sanitiseCard(makeCard({ lastSeenAt: 1234 }), 'level-1')).toEqual(makeCard({ lastSeenAt: 1234 }));
+    for (const v of [-1, NaN, Infinity, -Infinity, '5', null, {}]) {
+      expect(sanitiseCard({ ...makeCard(), lastSeenAt: v }, 'level-1')).toBeNull();
+    }
+    expect('lastSeenAt' in (sanitiseCard(makeCard(), 'level-1') ?? {})).toBe(false);
+  });
+
   it('drops unknown fields', () => {
     const out = sanitiseCard({ ...makeCard(), name: 'Sam', answer: 'cta' }, 'level-1');
     expect(out).toEqual(makeCard());
@@ -220,6 +235,7 @@ describe('card store — properties', () => {
         dueAt: weird,
         streak: weird,
         lastMissedAt: weird,
+        lastSeenAt: weird,
         extra: weird,
       },
       { requiredKeys: [] },
@@ -239,7 +255,10 @@ describe('card store — properties', () => {
         if (out.lastMissedAt !== undefined) {
           expect(Number.isFinite(out.lastMissedAt) && out.lastMissedAt >= 0).toBe(true);
         }
-        const allowed = ['dueAt', 'easeFactor', 'intervalDays', 'lastMissedAt', 'packId', 'streak', 'word'];
+        if (out.lastSeenAt !== undefined) {
+          expect(Number.isFinite(out.lastSeenAt) && out.lastSeenAt >= 0).toBe(true);
+        }
+        const allowed = ['dueAt', 'easeFactor', 'intervalDays', 'lastMissedAt', 'lastSeenAt', 'packId', 'streak', 'word'];
         for (const k of Object.keys(out)) expect(allowed).toContain(k);
       }),
     );
@@ -250,6 +269,72 @@ describe('card store — properties', () => {
       fc.property(validCardArb, (card) => {
         expect(sanitiseCard(card, card.packId)).toEqual(card);
       }),
+    );
+  });
+});
+
+describe('card store — parent view properties', () => {
+  it('PV-P12: a valid lastSeenAt survives sanitiseCard and a save/load round trip', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        validCardArb,
+        fc.integer({ min: 0, max: 2_000_000_000_000 }),
+        async (base, seen) => {
+          const withSeen: SrsCard = { ...base, lastSeenAt: seen };
+          expect(sanitiseCard(withSeen, withSeen.packId)).toEqual(withSeen);
+          const store = createMemoryCardStore();
+          await store.saveCard(withSeen);
+          expect(await store.loadPack(withSeen.packId)).toEqual([withSeen]);
+        },
+      ),
+    );
+  });
+
+  it('PV-P12: an invalid lastSeenAt drops the record; unknown fields are still dropped', () => {
+    fc.assert(
+      fc.property(
+        validCardArb,
+        fc.oneof(
+          fc.integer({ min: -1000, max: -1 }),
+          fc.constantFrom(NaN, Infinity, -Infinity),
+          fc.string(),
+          fc.constant(null),
+          fc.boolean(),
+        ),
+        (base, bad) => {
+          expect(sanitiseCard({ ...base, lastSeenAt: bad }, base.packId)).toBeNull();
+          const out = sanitiseCard({ ...base, nickname: 'x' }, base.packId);
+          expect(out !== null && 'nickname' in out).toBe(false);
+        },
+      ),
+    );
+  });
+
+  it('PV-P8: resetting one pack makes it all "new" and leaves other packs as they were', async () => {
+    const PACKS = ['p1', 'p2', 'p3', 'p4'];
+    await fc.assert(
+      fc.asyncProperty(
+        fc.array(validCardArb, { maxLength: 30 }),
+        fc.constantFrom(...PACKS),
+        async (cards, victim) => {
+          const store = createMemoryCardStore();
+          for (const c of cards) await store.saveCard(c);
+          const before = new Map<string, SrsCard[]>();
+          for (const p of PACKS) before.set(p, await store.loadPack(p));
+          const victimWords = (before.get(victim) ?? []).map((c) => c.word);
+
+          await store.deletePack(victim);
+
+          const after = summarisePack(victimWords, await store.loadPack(victim), 1_700_000_000_000);
+          expect(after.counts.new).toBe(after.total);
+          expect(after.tricky).toEqual([]);
+          expect(after.trickyMore).toBe(0);
+          expect(after.practisedThisWeek).toBe(0);
+          for (const p of PACKS) {
+            if (p !== victim) expect(await store.loadPack(p)).toEqual(before.get(p));
+          }
+        },
+      ),
     );
   });
 });

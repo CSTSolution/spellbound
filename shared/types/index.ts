@@ -64,6 +64,8 @@ export type SrsCard = {
   streak: number;
   /** Unix ms of the last miss. Absent or 0 = never missed. */
   lastMissedAt?: number;
+  /** Unix ms of the last answer (correct or missed). Absent = unknown (older card). */
+  lastSeenAt?: number;
 };
 
 /** The state of a single round (one word attempt). Managed by the frontend store. */

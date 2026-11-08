@@ -10,10 +10,12 @@ import * as fc from 'fast-check';
 import {
   scheduleCorrect,
   scheduleIncorrect,
+  roundEase,
   DAY_MS,
   MIN_EASE,
   MAX_EASE,
 } from './srs.js';
+import { applyOutcome, newCard as freshCard } from './practice.js';
 import type { SrsCard } from '../types/index.js';
 
 // ---------------------------------------------------------------------------
@@ -219,5 +221,82 @@ describe('srs — examples', () => {
     // round(1 * 1.3) = 1, max(1, 1) = 1
     const result = scheduleCorrect(card, NOW);
     expect(result.intervalDays).toBe(1);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// parent-view: easeFactor rounding (PV-8)
+// ---------------------------------------------------------------------------
+
+describe('srs — easeFactor rounding (PV-8)', () => {
+  const base: SrsCard = {
+    word: 'cat',
+    packId: 'level-1',
+    intervalDays: 1,
+    easeFactor: 2.5,
+    dueAt: 0,
+    streak: 0,
+  };
+
+  it('two misses from 2.5 give exactly 2.1', () => {
+    const twice = scheduleIncorrect(scheduleIncorrect(base, NOW), NOW);
+    expect(twice.easeFactor).toBe(2.1);
+  });
+
+  it('1.9 and one correct answer give exactly 2.0', () => {
+    expect(scheduleCorrect({ ...base, easeFactor: 1.9 }, NOW).easeFactor).toBe(2.0);
+  });
+
+  it('stays within the bounds 1.3 and 2.5', () => {
+    expect(scheduleIncorrect({ ...base, easeFactor: 1.3 }, NOW).easeFactor).toBe(1.3);
+    expect(scheduleIncorrect({ ...base, easeFactor: 1.4 }, NOW).easeFactor).toBe(1.3);
+    expect(scheduleCorrect({ ...base, easeFactor: 2.5 }, NOW).easeFactor).toBe(2.5);
+    expect(scheduleCorrect({ ...base, easeFactor: 2.45 }, NOW).easeFactor).toBe(2.5);
+  });
+
+  it('keeps lastSeenAt and lastMissedAt', () => {
+    const card: SrsCard = { ...base, lastSeenAt: 77, lastMissedAt: 55 };
+    for (const out of [scheduleCorrect(card, NOW), scheduleIncorrect(card, NOW)]) {
+      expect(out.lastSeenAt).toBe(77);
+      expect(out.lastMissedAt).toBe(55);
+    }
+  });
+
+  it('roundEase rounds to 2 decimals', () => {
+    expect(roundEase(2.0999999999999996)).toBe(2.1);
+    expect(roundEase(1.9999999999999998)).toBe(2);
+    expect(roundEase(1.994)).toBe(1.99);
+  });
+
+  it('PV-P5: any outcome sequence stays in bounds, has 2 decimals, and equals the whole-hundredths reference', () => {
+    fc.assert(
+      fc.property(fc.array(fc.boolean(), { minLength: 1, maxLength: 100 }), (outcomes) => {
+        let card: SrsCard | undefined;
+        let e = 250; // reference, whole hundredths
+        let t = NOW;
+        for (const correct of outcomes) {
+          t += 1000;
+          card = applyOutcome(card, 'p', 'w', correct ? 'correct' : 'missed', t);
+          e = correct ? Math.min(250, e + 10) : Math.max(130, e - 20);
+          expect(card.easeFactor).toBeGreaterThanOrEqual(1.3);
+          expect(card.easeFactor).toBeLessThanOrEqual(2.5);
+          expect(roundEase(card.easeFactor)).toBe(card.easeFactor);
+          expect(Number(card.easeFactor.toFixed(2))).toBe(card.easeFactor);
+          expect(card.easeFactor).toBe(e / 100);
+        }
+      }),
+    );
+  });
+
+  it('PV-P5: roundEase is idempotent', () => {
+    fc.assert(
+      fc.property(fc.double({ min: -10, max: 10, noNaN: true, noDefaultInfinity: true }), (x) => {
+        expect(roundEase(roundEase(x))).toBe(roundEase(x));
+      }),
+    );
+  });
+
+  it('PV-P5: a new card starts at 2.5', () => {
+    expect(freshCard('p', 'w').easeFactor).toBe(2.5);
   });
 });

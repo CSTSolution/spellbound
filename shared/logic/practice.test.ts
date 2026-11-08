@@ -165,6 +165,62 @@ describe('practice — newCard and applyOutcome', () => {
   });
 });
 
+describe('practice — lastSeenAt (PV-4, PV-P7)', () => {
+  it('newCard has no lastSeenAt', () => {
+    expect('lastSeenAt' in newCard('p', 'cat')).toBe(false);
+  });
+
+  it('correct and missed answers with no card set lastSeenAt = now', () => {
+    expect(applyOutcome(undefined, 'p', 'cat', 'correct', NOW).lastSeenAt).toBe(NOW);
+    expect(applyOutcome(undefined, 'p', 'cat', 'missed', NOW).lastSeenAt).toBe(NOW);
+  });
+
+  it('an older card without lastSeenAt gets one on the next answer', () => {
+    const before = card('cat');
+    expect(before.lastSeenAt).toBeUndefined();
+    expect(applyOutcome(before, PACK, 'cat', 'correct', NOW).lastSeenAt).toBe(NOW);
+    expect(applyOutcome(before, PACK, 'cat', 'missed', NOW).lastSeenAt).toBe(NOW);
+  });
+
+  it('a correct answer keeps lastMissedAt; a missed answer sets it to now', () => {
+    const before = card('cat', { lastMissedAt: 99, lastSeenAt: 100 });
+    const ok = applyOutcome(before, PACK, 'cat', 'correct', NOW);
+    expect(ok.lastMissedAt).toBe(99);
+    expect(ok.lastSeenAt).toBe(NOW);
+    expect(applyOutcome(before, PACK, 'cat', 'missed', NOW).lastMissedAt).toBe(NOW);
+  });
+
+  it('PV-P7: lastSeenAt is now for any card and outcome; ids stay as given', () => {
+    const cardArb = fc.record(
+      {
+        intervalDays: fc.integer({ min: 0, max: 400 }),
+        easeFactor: fc.integer({ min: 130, max: 250 }).map((e) => e / 100),
+        dueAt: fc.integer({ min: 0, max: 2_000_000_000_000 }),
+        streak: fc.integer({ min: 0, max: 50 }),
+        lastMissedAt: fc.integer({ min: 0, max: 2_000_000_000_000 }),
+        lastSeenAt: fc.integer({ min: 0, max: 2_000_000_000_000 }),
+      },
+      { requiredKeys: ['intervalDays', 'easeFactor', 'dueAt', 'streak'] },
+    );
+    fc.assert(
+      fc.property(
+        fc.option(cardArb, { nil: undefined }),
+        fc.constantFrom<PracticeOutcome>('correct', 'missed'),
+        fc.integer({ min: 0, max: 2_000_000_000_000 }),
+        (rest, outcome, now) => {
+          const before = rest === undefined ? undefined : { packId: 'p', word: 'w', ...rest };
+          const after = applyOutcome(before, 'p', 'w', outcome, now);
+          expect(after.lastSeenAt).toBe(now);
+          expect(after.packId).toBe('p');
+          expect(after.word).toBe('w');
+          if (outcome === 'missed') expect(after.lastMissedAt).toBe(now);
+          else expect(after.lastMissedAt).toBe(before?.lastMissedAt);
+        },
+      ),
+    );
+  });
+});
+
 // ---------------------------------------------------------------------------
 // session helpers
 // ---------------------------------------------------------------------------

@@ -460,7 +460,18 @@ describe('ParentScreen', () => {
       c.appendChild(document.createElement('div'));
       return () => undefined;
     });
-    const teardown = mountParentScreen(root, { packs, mountSnap, onBack: vi.fn(), confirm });
+    // Progress dependencies are in-memory fakes: loads never settle, no IndexedDB.
+    const progress = {
+      cards: { loadPack: () => new Promise<never>(() => undefined), deletePack: () => Promise.resolve() },
+      listPacks: () => [],
+      subscribePacks: () => () => undefined,
+      lastPackId: () => 'level-1',
+      now: () => 0,
+      clock: { setTimeout: () => 0, clearTimeout: () => undefined },
+      forgetPack: () => undefined,
+      confirm: () => true,
+    };
+    const teardown = mountParentScreen(root, { packs, mountSnap, progress, onBack: vi.fn(), confirm });
 
     expect(buttonByText(root, 'Snap a list')).toBeDefined();
     expect(root.querySelector('.pack-list__name')?.textContent).toBe('Week 1');

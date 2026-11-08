@@ -447,3 +447,84 @@ html[data-dyslexia-font='true'] .lcd-line {
   letter-spacing: 0.05em;
   word-spacing: 0.1em;
 }
+
+/* ── Progress section (parent-view, design 7) ──────────────────────────────
+ * Nothing in this block moves: no motion rules, so reduced motion is respected
+ * whatever the OS or in-app setting says. The select reuses the picker class,
+ * so the page font and the dyslexia-friendly font option reach it.
+ *   #1A0A2E bar fill on #FFFDF8 track ≈ 17.5 : 1; bar border #4A3A2A on #F5E6D0 ≈ 7 : 1
+ */
+.progress {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  min-width: 0;
+}
+
+.progress__select {
+  width: 100%;
+  min-height: 48px;
+  font-size: 1rem;
+}
+
+.progress__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  min-width: 0;
+}
+
+.progress__heading {
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.progress__rows,
+.progress__words {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+.progress__words {
+  gap: var(--space-xs);
+}
+
+.progress__row {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--space-xs);
+}
+
+.progress__label,
+.progress__words li {
+  overflow-wrap: anywhere;
+}
+
+.progress__bar {
+  display: block;
+  height: 12px;
+  border: 2px solid #4A3A2A;
+  border-radius: 6px;
+  background: #FFFDF8;
+  overflow: hidden;
+}
+
+.progress__fill {
+  display: block;
+  height: 100%;
+  background: #1A0A2E;
+}
+
+.progress__more {
+  font-weight: 700;
+}
+
+.progress__reset {
+  align-self: flex-start;
+}
+
+.progress__reset[aria-disabled='true'] {
+  cursor: not-allowed;
+}

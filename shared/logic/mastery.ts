@@ -5,7 +5,7 @@
  */
 
 import type { SrsCard } from '../types/index.js';
-import { DAY_MS } from './srs.js';
+import { DAY_MS, roundEase } from './srs.js';
 
 export type Mastery = 'new' | 'learning' | 'tricky' | 'mastered';
 
@@ -23,7 +23,9 @@ export function classifyCard(card: SrsCard | undefined, now: number): Mastery {
   const lastMissedAt = card.lastMissedAt ?? 0;
   // A miss in the future gives a negative difference, so it counts as recent.
   const missedRecently = lastMissedAt > 0 && now - lastMissedAt < TRICKY_WINDOW_DAYS * DAY_MS;
-  if (missedRecently || card.easeFactor < TRICKY_EASE) return 'tricky';
+  // The ease is compared rounded to 2 decimals, so float noise in older cards
+  // (1.9999999999999998) does not change the label.
+  if (missedRecently || roundEase(card.easeFactor) < TRICKY_EASE) return 'tricky';
 
   if (card.intervalDays === 0) return 'new';
   if (card.streak >= MASTERED_STREAK) return 'mastered';
