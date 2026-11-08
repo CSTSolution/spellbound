@@ -13,8 +13,8 @@ The agent cannot run commands. The human runs `npm run typecheck` and `npx vites
 - [x] **9. `deploy/fetch-model.sh`**. → DEPLOY-5.3
 - [x] **10. `docs/OPS.md`** and snap-a-list task 40. → DEPLOY-7.1
 - [x] **11. `deploy/deploy-files.test.ts`**, wired into `vitest.config.ts` and the root `tsconfig.json`. → DEPLOY-7.2, 6.1
-- [ ] **12. Checkpoint (human):** `npm run typecheck` and `npx vitest --run`; fix failures with the agent.
-- [ ] **13. Human: check the image tags** in `Dockerfile.api`, `Dockerfile.voice` and the compose file (design D2).
-- [ ] **14. Human: shared Caddy.** Check version 2.7 or later and no global `trusted_proxies` (D9); add the site block; validate; reload.
-- [ ] **15. Human: first deploy.** `make-env.sh`, `fetch-model.sh`, `deploy.sh` (use `--no-smoke` until DNS points at the VPS). Then the manual checks in OPS.md.
+- [x] **12. Checkpoint (human):** `npm run typecheck` and `npx vitest --run`; fix failures with the agent.
+- [x] **13. Human: check the image tags** in `Dockerfile.api`, `Dockerfile.voice` and the compose file (design D2).
+- [x] **14. Human: shared Caddy.** Check version 2.7 or later and no global `trusted_proxies` (D9); add the site block; validate; reload.
+- [x] **15. Human: first deploy.** `make-env.sh`, `fetch-model.sh`, `deploy.sh` (use `--no-smoke` until DNS points at the VPS). Then the manual checks in OPS.md.
 - [ ] **16. Human: browser check of the CSP** (design D8) on the live site, and Lighthouse installability.

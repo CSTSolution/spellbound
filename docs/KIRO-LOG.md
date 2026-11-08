@@ -283,3 +283,25 @@ How Kiro was used while building Spellbound. This feeds the submission write-up,
   - Accepted: with the dyslexia font at 320 px the pack name is cut with an ellipsis. Grown-ups becomes a lock icon there and keeps its accessible name and a 48 px target.
 - **Result:** type-check clean, **1,593 tests pass** on every run, build OK.
 - **Open:** the check in standalone mode on a real phone (`phone-fit` task 10), at deployment. All this was browser device mode, not a real phone.
+
+## 2026-11-08: spec `deployment` (live at https://spellbound.cstsolution.com)
+- **Spec first:** Kiro wrote `.kiro/specs/deployment/`, `deploy/` (two Dockerfiles, compose, the Caddy block, three scripts, an asset test) and `docs/OPS.md`. Claude reviewed them and ran them. Kiro has no shell.
+- **A design point worth telling:** the voice worker and `VOICE_WORKER_URL` both refuse anything but loopback, and that rule stays. A tiny third container owns the network namespace and the API and worker join it, so they share 127.0.0.1 and either can restart alone. The API was restarted on the live server, and the worker link held.
+- **Facts checked, not assumed:**
+  - Kiro's image tags came from memory and were old, so they were pinned to current patch releases after checking Docker Hub.
+  - The shared Caddy has global `trusted_proxies` for Cloudflare's ranges only, which the spec had asked to be absent. It is safe: `{client_ip}` is the real peer unless the peer is Cloudflare, and a visitor cannot spoof it.
+  - The Kokoro model was already on the server, checked against our SHA-256 sums and copied, so nothing large crossed the slow uplink.
+- **Found on the first real run:** the control helper's output starts with a blank line, so the health loop read an empty status and reported a healthy container as missing. One line, fixed through Kiro.
+- **Live checks (no AI spend):**
+  - Let's Encrypt certificate; compressed; CSP, noindex and the other headers present; cache rules as designed.
+  - A real 404 for missing files, never the shell, and for `/.env`, `/repo/.env` and similar paths.
+  - Ports 3001 and 8790 closed from outside.
+  - Forged `X-Client-IP`, `X-Forwarded-For` and `Cf-Connecting-Ip` all logged the same real-address hash.
+  - `/api/say`: 401 with no token; 400 for a script tag, path traversal, a sentence, 26 letters and a look-alike letter; five bad words blocked the device (strikes work). A new word took 1.3 s in the server and 1 ms from the cache. The word never appears in the logs.
+  - In a browser: the worker installed 141 entries over the real network, with no `/api` entry. A custom word played through `/api/say`. No CSP violation, no console error, no third-party request, no cookie.
+- **Memory:** API about 60 MB of 256 MB, worker about 520 MB of 1 GB.
+- **Open:**
+  - One real photo through the production `/api/wordlist` (needs Son's OK, since it spends the key; the earlier live test was local). This finishes snap-a-list task 39.
+  - Install and airplane mode on a real phone (pwa-offline task 23, phone-fit task 10).
+  - The update test on the live site (pwa-offline task 24).
+  - Lighthouse installability (deployment task 16).

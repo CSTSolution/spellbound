@@ -144,7 +144,7 @@ Rules for every task: TypeScript strict, no `any`, named exports only, `kebab-ca
 
 ## Phase 5 — Wrap-up (human)
 
-- [ ] **26. Hook and deployment (human)**
+- [x] **26. Hook and deployment (human)**
   **Hook part done:** the human added `.kiro/hooks/regen-voice-on-pack-change.json` (runs `npm run voice:generate` when `shared/packs/built-in.ts` is saved; it needs `VOICE_PYTHON` and `KOKORO_MODEL_DIR` in the shell it runs in). **Still open:** confirm the `LIMIT_SAY_*` numbers and the deployment (see below).
   Add `.kiro/hooks/` entry that runs `npm run voice:generate` when `shared/packs/built-in.ts` is saved (agents cannot edit `.kiro/hooks`, so the human does it; the hook needs `VOICE_PYTHON` and `KOKORO_MODEL_DIR` in the shell it runs in). Confirm the `LIMIT_SAY_*` numbers. Later, deploy with the notes in `design.md` section 14 (memory limit 1 GB, loopback only, restart on failure, `ffmpeg` installed, `VOICE_WORKER_URL` set).
   → Refs: VOICE-1.13, VOICE-10.2.
