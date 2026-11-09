@@ -1,28 +1,33 @@
 /**
  * ModeSelector.ts — Spell / Say It / Mystery mode toggle.
  *
- * Three tab-style buttons. The active mode has aria-pressed="true".
- * Dispatches SET_MODE to the round store; the reducer queues it for the
- * next round if one is in progress (REQ-9.2). The round store only remembers
- * the choice; ToyScreen reads it when the next round starts, so a change made
- * during a Mystery round also lands at the next round (MYST-11.3).
+ * Three tab-style buttons. The mode shown (`pendingMode ?? mode` of the round
+ * store) has aria-pressed="true". A click calls `onSelect(mode)` and nothing
+ * else: what a tap does (switch at once, wait for the outcome, do nothing for
+ * the mode already shown) is decided by the toy screen, which owns both the
+ * round store and the Mystery store (`.kiro/specs/mode-switch-now/`).
  *
- * Refs: REQ-7.1–REQ-7.2, REQ-8.1–REQ-8.2, REQ-9.1–REQ-9.2, MYST-11.1.
+ * Refs: REQ-7.1–REQ-7.2, REQ-8.1–REQ-8.2, REQ-9.1–REQ-9.2 (as changed by
+ * mode-switch-now), MYST-11.1.
  */
 
 import type { RoundStore } from '../store/round.js';
+import type { GameMode } from '../../../shared/types/index.js';
 import { createDisposer, listen, withDestroy } from '../lib/destroyable.js';
 import type { Destroyable } from '../lib/destroyable.js';
 
 export type ModeSelectorOptions = {
+  /** Read only: the pressed button follows it. */
   store: RoundStore;
+  /** A button was clicked. */
+  onSelect: (mode: GameMode) => void;
 };
 
 /**
  * Creates the ModeSelector element.
  */
 export function createModeSelector(opts: ModeSelectorOptions): Destroyable {
-  const { store } = opts;
+  const { store, onSelect } = opts;
   const disposer = createDisposer();
 
   const root = document.createElement('div');
@@ -49,15 +54,15 @@ export function createModeSelector(opts: ModeSelectorOptions): Destroyable {
   mysteryBtn.setAttribute('aria-label', 'Mystery mode: guess the letters of a hidden word');
 
   listen(disposer, spellBtn, 'click', () => {
-    store.dispatch({ type: 'SET_MODE', mode: 'spell' });
+    onSelect('spell');
   });
 
   listen(disposer, sayItBtn, 'click', () => {
-    store.dispatch({ type: 'SET_MODE', mode: 'say-it' });
+    onSelect('say-it');
   });
 
   listen(disposer, mysteryBtn, 'click', () => {
-    store.dispatch({ type: 'SET_MODE', mode: 'mystery' });
+    onSelect('mystery');
   });
 
   function render(): void {

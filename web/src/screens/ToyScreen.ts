@@ -21,8 +21,11 @@
  *   Any key (on splash)     →  Dismiss splash and start first round
  *
  * In a Mystery round a letter is a guess; Backspace and Enter do nothing.
- * The chosen mode is read when a round starts (a change applies at the next
- * round), and a Mystery round never touches the practice engine.
+ * A tap on a mode button switches at once while a word is heard or typed (or
+ * a Mystery round is being guessed); while an outcome shows, the tap waits and
+ * applies at the next round. `selectMode` is the one owner of that decision
+ * (`.kiro/specs/mode-switch-now/`). A Mystery round never touches the
+ * practice engine, and neither does a dropped word.
  *
  * Quiet mode: no voice starts by itself in any mode (the Spell and Say It
  * handlers are `lib/round-audio.ts`, Mystery's are `lib/mystery-audio.ts`).
@@ -42,7 +45,7 @@ import type { RoundStore } from '../store/round.js';
 import type { PracticeEngine } from '../store/practice.js';
 import type { AudioEngine } from '../audio/engine.js';
 import type { SettingsStore } from '../store/settings.js';
-import type { WordEntry, WordPack } from '../../../shared/types/index.js';
+import type { WordEntry, WordPack, GameMode } from '../../../shared/types/index.js';
 import { createToyShell } from '../components/ToyShell.js';
 import type { ToyShellHandle } from '../components/ToyShell.js';
 import { createModeSelector } from '../components/ModeSelector.js';
@@ -52,6 +55,7 @@ import { createMysteryAudio } from '../lib/mystery-audio.js';
 import { createLetterRouter } from '../lib/letter-input.js';
 import { createBag, drawWord } from '../../../shared/logic/word-bag.js';
 import { REVEAL_STEP_MS, hasGuessableLetter } from '../../../shared/logic/mystery.js';
+import { planModeSwitch } from '../../../shared/logic/mode-switch.js';
 
 // ---------------------------------------------------------------------------
 // ToyScreen options
@@ -167,6 +171,8 @@ export function mountToyScreen(
     playSfx: (name) => engine.play(name),
     speakLetter: mysteryAudio.speakLetter,
     speakWord: mysteryAudio.speakWord,
+    // A dropped Mystery round stops its letter and word audio (mode-switch-now MS-8).
+    stopVoice: () => engine.stopVoice(),
     scheduleTimer: (ms, event, dispatch) => {
       const id = setTimeout(() => dispatch(event), ms);
       return () => clearTimeout(id);
@@ -214,13 +220,17 @@ export function mountToyScreen(
 
   // ── Start a new round ──────────────────────────────────────────────────
   function startNextRound(): void {
-    // The chosen mode applies at the start of a round: a change made during a
-    // round waits in `pendingMode` (REQ-9.2), and the round store stays idle
-    // during a Mystery round, so both cases are read here (MYST-11.3).
+    // The chosen mode applies at the start of a round: a tap while an outcome
+    // shows waits in `pendingMode` (REQ-9.2), and the round store stays idle
+    // during a Mystery round, so both cases are read here. A tap while a word
+    // is heard or typed does not wait: `selectMode` switches at once and this
+    // function starts the new round (mode-switch-now).
     const rs = store.getState();
     const upcoming = rs.pendingMode ?? rs.mode;
 
     if (upcoming === 'mystery') {
+      revealLetters = [];
+      clearRevealTimers();
       // Commit the choice (the round store is idle, so it applies at once).
       if (rs.mode !== 'mystery' || rs.pendingMode !== null) {
         store.dispatch({ type: 'SET_MODE', mode: 'mystery' });
@@ -285,6 +295,37 @@ export function mountToyScreen(
     if (wasActive && phase === 'idle') startNextRound();
   });
 
+  // ── Mode taps (mode-switch-now) ────────────────────────────────────────
+  // The one owner of "a mode button was tapped". It reads both stores.
+  //  - the mode already shown: nothing at all;
+  //  - a Mystery round being guessed: apply the mode on the (idle) round store,
+  //    then CANCEL it. The Mystery subscriber above sees active -> idle and
+  //    starts exactly one round;
+  //  - otherwise SET_MODE reaches the round store, which decides: restart the
+  //    same word (Spell <-> Say It), go idle so onStoreChange starts a Mystery
+  //    round, queue while an outcome shows, or just choose the mode when idle.
+  // A switch is never a result, so nothing is recorded.
+  let roundBegun = false; // the first round has been asked for (after the splash)
+
+  function selectMode(mode: GameMode): void {
+    if (tornDown) return;
+    const plan = planModeSwitch(store.getState(), mystery.getState().phase, mode);
+    if (plan === 'ignore') return;
+
+    store.dispatch({ type: 'SET_MODE', mode });
+    if (plan === 'drop-mystery') {
+      mystery.dispatch({ type: 'CANCEL' });
+      return;
+    }
+
+    // Nothing is running after the first round was asked for (for example a
+    // pack with no playable Mystery word): a tap must not leave the toy with
+    // no round, so start one. Never while any round or outcome is running.
+    if (roundBegun && store.getState().phase === 'idle' && mystery.getState().phase === 'idle') {
+      startNextRound();
+    }
+  }
+
   // ── Build DOM ──────────────────────────────────────────────────────────
   const screenEl = document.createElement('div');
   screenEl.className = 'toy-screen';
@@ -325,7 +366,7 @@ export function mountToyScreen(
   const unsubVoiceHint = store.subscribe(renderVoiceHint);
   renderVoiceHint();
 
-  const modeSelector = createModeSelector({ store });
+  const modeSelector = createModeSelector({ store, onSelect: selectMode });
 
   screenEl.append(shellHandle.element, modeSelector);
 
@@ -370,6 +411,7 @@ export function mountToyScreen(
       .then(() => {
         if (tornDown) return;
         startNextRound();
+        roundBegun = true;
       });
   }
 

@@ -61,7 +61,7 @@ Each task is a small, shippable unit. Complete them in order; later tasks depend
   typing phase; BACKSPACE on empty → same state, no effects (REQ-2.6); first miss → feedback-miss,
   miss sfx, attempt cleared, back to typing; second miss → reveal, reveal sfx, srs missed,
   timer 2000 ms → REVEAL_DONE; correct → feedback-correct, correct sfx, srs correct,
-  timer 2000 ms → FEEDBACK_DONE; SET_MODE mid-round sets pendingMode, applied at next START (REQ-9.2);
+  timer 2000 ms → FEEDBACK_DONE; SET_MODE while an outcome shows sets pendingMode, applied at next START (REQ-9.2, as changed by `mode-switch-now`; before that it queued in every phase);
   START in spell mode emits speakWord, in say-it mode emits spellLetters (REQ-7.1, REQ-8.1).
   Create `web/src/store/round.ts`: framework-free observable store (subscribe/getState/dispatch)
   wrapping roundReducer; effect handlers injected at construction for testability.
@@ -107,7 +107,7 @@ Each task is a small, shippable unit. Complete them in order; later tasks depend
   → Refs: REQ-1.2, REQ-1.3, REQ-8.3.
 
 - [x] **18. Implement `ModeSelector` component**
-  Created `web/src/components/ModeSelector.ts`. Two `<button>` tabs: "Spell" and "Say It". Active tab has `aria-pressed="true"`. On click dispatches `SET_MODE` to the store. Keyboard-accessible; both tabs are in natural tab order.
+  Created `web/src/components/ModeSelector.ts`. Two `<button>` tabs: "Spell" and "Say It". Active tab has `aria-pressed="true"`. On click dispatches `SET_MODE` to the store (since `mode-switch-now`: it calls `onSelect`, and `ToyScreen` decides). Keyboard-accessible; both tabs are in natural tab order.
   → Refs: REQ-7.1–REQ-7.2, REQ-8.1–REQ-8.2, REQ-9.1–REQ-9.2.
 
 - [x] **19. Implement `ToyShell` component**

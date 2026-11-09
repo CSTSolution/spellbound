@@ -32,7 +32,7 @@ type RoundState = {
   attempt: string;           // always /^[a-z]{0,20}$/
   misses: 0 | 1 | 2;
   mode: 'spell' | 'say-it';
-  pendingMode: 'spell' | 'say-it' | null; // queued by SET_MODE mid-round (REQ-9.2)
+  pendingMode: 'spell' | 'say-it' | null; // queued by SET_MODE while an outcome shows (REQ-9.2, changed by mode-switch-now)
 };
 ```
 
@@ -174,7 +174,8 @@ type RoundEffect =
   | { type: 'speakWord'; word: string }
   | { type: 'spellLetters'; word: string }
   | { type: 'srs'; word: string; outcome: 'correct' | 'missed' }
-  | { type: 'timer'; ms: number; event: RoundEvent };
+  | { type: 'timer'; ms: number; event: RoundEvent }
+  | { type: 'drop' };  // added by mode-switch-now: forget the old round (timers, audio, voice)
 ```
 
 #### State machine transitions
@@ -199,7 +200,14 @@ reveal ──[REVEAL_DONE]──► idle
 - Letters are validated A–Z only; stored lowercase; max 20 chars.
 - `BACKSPACE` on empty attempt: same state returned, **no effects** (REQ-2.6).
 - `SUBMIT` on empty attempt: same state returned, **no effects** (REQ-2.7).
-- `SET_MODE` mid-round: sets `pendingMode`; current mode unchanged (REQ-9.2).
+- `SET_MODE` (changed by `.kiro/specs/mode-switch-now/`, which replaces the older "sets `pendingMode` in every phase" rule, REQ-9.1, REQ-9.2):
+  - the mode already shown (`pendingMode ?? mode`): same state object, no effects;
+  - `idle`: applied at once;
+  - `feedback-correct`, `reveal`: sets `pendingMode`; the outcome finishes and `START` applies it;
+  - `listening`, `typing`, `feedback-miss` to `spell` / `say-it`: same target, `listening`, empty attempt, 0 misses, new mode; effects `drop`, then `speakWord` or `spellLetters`;
+  - `listening`, `typing`, `feedback-miss` to `mystery`: `idle`, no target, `mode` 'mystery'; effect `drop`. The host sees `idle` and starts the Mystery round.
+  - No `SET_MODE` emits `srs`: a dropped word is not a result.
+- The `drop` effect means "forget the old round": the store cancels its timers, ignores the `AUDIO_DONE` of its audio (an epoch counter) and stops the voice. It runs before listeners are told.
 - `START` applies `pendingMode` if set, then resets it to `null`.
 - `START` in `spell` mode emits `speakWord`; in `say-it` mode emits `spellLetters` (REQ-7.1, REQ-8.1).
 
@@ -211,7 +219,7 @@ reveal ──[REVEAL_DONE]──► idle
 | P2 | After correct or reveal, LETTER/BACKSPACE/SUBMIT change nothing until next START | Run to terminal state then send input events |
 | P3 | `attempt` always matches `/^[a-z]{0,20}$/` | Arbitrary event sequences |
 | P4 | Every finished round emits exactly one `srs` effect total | Arbitrary sequences that reach `idle` after START |
-| P5 | `SET_MODE` during a round never changes the current round `mode` | Send SET_MODE between START and SUBMIT |
+| P5 | *(Changed by `mode-switch-now`; was "`SET_MODE` during a round never changes the current round `mode`".)* `SET_MODE` while the word is heard or typed switches at once: the mode shown is always the mode of the running round, `attempt` stays valid, and a dropped word never emits `srs`. `SET_MODE` during `feedback-correct` or `reveal` queues and changes nothing until the next `START`. | Random round events mixed with mode taps (`shared/logic/round.test.ts`) |
 | P6 | `BACKSPACE` on an empty attempt returns the same state and no effects | Fixed state with `attempt: ''` |
 | P7 | `SUBMIT` on an empty attempt returns the same state and no effects | Fixed typing state with `attempt: ''` |
 
@@ -229,6 +237,7 @@ interface RoundStore {
 
 Effect handlers (audio engine, SRS recorder, scheduler) are injected at construction time so the store is testable with fakes.
 
+*(Added by `mode-switch-now`.)* The store keeps an `epoch`. `START` and every `drop` effect add one, and an `AUDIO_DONE` that comes from the end of a speech is sent only when the epoch is still the one the speech started in, so a clip of a dropped round cannot move the new round. A `drop` is run before listeners are told. The handler `stopVoice` is optional.
 ---
 
 ## Audio architecture

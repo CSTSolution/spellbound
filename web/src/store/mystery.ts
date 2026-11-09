@@ -22,6 +22,8 @@ export type MysteryHandlers = {
   speakLetter: (letter: string) => Promise<void>;
   /** Say the word. `isCurrent` turns false when the round moved on. Resolves when done; never rejects. */
   speakWord: (entry: WordEntry, isCurrent: () => boolean) => Promise<void>;
+  /** Stop the voice that is playing (mode-switch-now). Optional. */
+  stopVoice?: () => void;
   /** Schedule a delayed dispatch. Returns a cancel function. */
   scheduleTimer: (ms: number, event: MysteryEvent, dispatch: (e: MysteryEvent) => void) => () => void;
 };
@@ -91,6 +93,22 @@ export function createMysteryStore(handlers: MysteryHandlers): MysteryStore {
         cancel = handlers.scheduleTimer(effect.ms, effect.event, wrapped);
         break;
       }
+
+      case 'drop':
+        // Run before listeners are told (see dispatch); nothing left to do.
+        break;
+    }
+  }
+
+  /** Forget the round (mode-switch-now): its timers, its late voice, its voice. */
+  function runDrop(): void {
+    roundId += 1;
+    for (const cancel of [...timers]) cancel();
+    timers.clear();
+    try {
+      handlers.stopVoice?.();
+    } catch {
+      // A voice that cannot be stopped is not a reason to keep the round.
     }
   }
 
@@ -100,6 +118,11 @@ export function createMysteryStore(handlers: MysteryHandlers): MysteryStore {
     const changed = result.state !== state;
     if (state.phase === 'idle' && result.state.phase === 'guessing') roundId += 1;
     state = result.state;
+
+    // A drop is cleanup of the old round. It runs before anyone is told,
+    // because a listener may start the next round and the drop must not
+    // cancel that round's voice.
+    if (result.effects.some((effect) => effect.type === 'drop')) runDrop();
 
     if (changed) {
       for (const listener of [...listeners]) listener();

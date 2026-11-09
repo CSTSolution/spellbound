@@ -608,8 +608,9 @@ describe('P6: ghost stage', () => {
 // ---------------------------------------------------------------------------
 
 describe('P7: no practice effect', () => {
-  // Compile-time check: the effect union has exactly these four types.
-  const allowedTypes = ['sfx', 'speakLetter', 'speakWord', 'timer'] as const satisfies readonly MysteryEffect['type'][];
+  // Compile-time check: the effect union has exactly these five types.
+  // `drop` (mode-switch-now) only forgets a round; it records nothing.
+  const allowedTypes = ['sfx', 'speakLetter', 'speakWord', 'timer', 'drop'] as const satisfies readonly MysteryEffect['type'][];
   const allowedSfx = ['found', 'spook', 'correct', 'reveal'] as const;
 
   const arbEvent: fc.Arbitrary<MysteryEvent> = fc.oneof(
@@ -618,9 +619,10 @@ describe('P7: no practice effect', () => {
     fc.constant<MysteryEvent>({ type: 'REVEAL_STEP' }),
     fc.constant<MysteryEvent>({ type: 'HOLD_DONE' }),
     fc.constant<MysteryEvent>({ type: 'AUDIO_DONE' }),
+    fc.constant<MysteryEvent>({ type: 'CANCEL' }),
   );
 
-  it('every effect is sfx, speakLetter, speakWord or timer', () => {
+  it('every effect is sfx, speakLetter, speakWord, timer or drop', () => {
     fc.assert(
       fc.property(fc.array(arbEvent, { maxLength: 80 }), (events) => {
         let s = INITIAL_MYSTERY_STATE;
@@ -823,6 +825,76 @@ describe('P11: invariants for any events', () => {
           expect(r.state).toBe(INITIAL_MYSTERY_STATE);
         },
       ),
+    );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// CANCEL (mode-switch-now MS-3, MS-4, MS-5)
+// ---------------------------------------------------------------------------
+
+describe('CANCEL', () => {
+  it('guessing: back to idle with only a drop effect, whatever was guessed', () => {
+    const guessing = feedGuesses(start('horse'), ['h', 'q']).state;
+    expect(guessing.phase).toBe('guessing');
+    const r = mysteryReducer(guessing, { type: 'CANCEL' });
+    expect(r.state).toBe(INITIAL_MYSTERY_STATE);
+    expect(r.effects).toEqual([{ type: 'drop' }]);
+  });
+
+  it('guessing with nothing guessed: the same', () => {
+    const r = mysteryReducer(start('cat'), { type: 'CANCEL' });
+    expect(r.state).toBe(INITIAL_MYSTERY_STATE);
+    expect(r.effects).toEqual([{ type: 'drop' }]);
+  });
+
+  it('idle: no change, no effects', () => {
+    const r = mysteryReducer(INITIAL_MYSTERY_STATE, { type: 'CANCEL' });
+    expect(r.state).toBe(INITIAL_MYSTERY_STATE);
+    expect(r.effects).toEqual([]);
+  });
+
+  it('solved: the outcome finishes, no change', () => {
+    const solved = feedGuesses(start('cat'), ['c', 'a', 't']).state;
+    expect(solved.phase).toBe('solved');
+    const r = mysteryReducer(solved, { type: 'CANCEL' });
+    expect(r.state).toBe(solved);
+    expect(r.effects).toEqual([]);
+  });
+
+  it('reveal, before and after the last cell: no change', () => {
+    const reveal = toSixthMiss('cat').state;
+    expect(reveal.phase).toBe('reveal');
+    expect(mysteryReducer(reveal, { type: 'CANCEL' }).state).toBe(reveal);
+    const done = toSixthMiss('cat', 0).state;
+    expect(done.phase).toBe('reveal');
+    expect(mysteryReducer(done, { type: 'CANCEL' }).state).toBe(done);
+    expect(mysteryReducer(done, { type: 'CANCEL' }).effects).toEqual([]);
+  });
+
+  it('a cancelled round can be started again, and a late gate event does nothing', () => {
+    const cancelled = mysteryReducer(start('cat'), { type: 'CANCEL' }).state;
+    expect(mysteryReducer(cancelled, { type: 'HOLD_DONE' }).state).toBe(cancelled);
+    expect(mysteryReducer(cancelled, { type: 'AUDIO_DONE' }).state).toBe(cancelled);
+    expect(mysteryReducer(cancelled, { type: 'GUESS', letter: 'c' }).state).toBe(cancelled);
+    const again = mysteryReducer(cancelled, { type: 'START', entry: entry('dog'), stepMs: 120 });
+    expect(again.state.phase).toBe('guessing');
+  });
+
+  it('property: CANCEL ends exactly the guessing rounds, and never speaks or times anything', () => {
+    fc.assert(
+      fc.property(arbWord, arbGuesses, (word, guesses) => {
+        const { state } = feedGuesses(start(word), guesses);
+        const r = mysteryReducer(state, { type: 'CANCEL' });
+        if (state.phase === 'guessing') {
+          expect(r.state.phase).toBe('idle');
+          expect(r.effects).toEqual([{ type: 'drop' }]);
+        } else {
+          expect(r.state).toBe(state);
+          expect(r.effects).toEqual([]);
+        }
+      }),
+      { numRuns: 200 },
     );
   });
 });

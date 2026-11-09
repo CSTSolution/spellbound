@@ -22,7 +22,7 @@ Conventions: EARS keywords (WHEN, WHILE, IF, WHERE, THE system SHALL) in capital
 - *Solved*: all letters of the word were found before the 6th miss. *Not solved*: the 6th miss happened.
 - *Hear it*: the Replay button, as it is called and works in this mode (MYST-8).
 
-Related: `docs/BRIEF.md` item 4; `.kiro/steering/product.md` (v1 scope 5, tone, kid-safety rules); `.kiro/steering/design.md` (sound rules, motion rules, accessibility rules 1 to 9); `.kiro/steering/tech.md`; `.kiro/specs/toy-core` (REQ-9.2: a mode change applies at the next round); `.kiro/specs/practice-engine` (PRAC-9.1 leaves Mystery Word to this spec); `.kiro/specs/mobile-keypad-contrast` (keypad layout); `.kiro/specs/toy-lifecycle` (destroy paths); `.kiro/specs/voice` (`speakEntry`).
+Related: `docs/BRIEF.md` item 4; `.kiro/steering/product.md` (v1 scope 5, tone, kid-safety rules); `.kiro/steering/design.md` (sound rules, motion rules, accessibility rules 1 to 9); `.kiro/steering/tech.md`; `.kiro/specs/toy-core` (REQ-9.2: a mode change applies at the next round; changed by `.kiro/specs/mode-switch-now/`: it now applies at once while a word is heard or typed); `.kiro/specs/practice-engine` (PRAC-9.1 leaves Mystery Word to this spec); `.kiro/specs/mobile-keypad-contrast` (keypad layout); `.kiro/specs/toy-lifecycle` (destroy paths); `.kiro/specs/voice` (`speakEntry`).
 
 ---
 
@@ -146,13 +146,13 @@ Related: `docs/BRIEF.md` item 4; `.kiro/steering/product.md` (v1 scope 5, tone, 
 
 ## MYST-11 Mode selection
 
-**MYST-11.1** THE mode selector SHALL have three choices: Spell, Say It and Mystery. The Mystery button SHALL be labelled "Mystery" and SHALL have an accessible name that says what it does (`Mystery mode: guess the letters of a hidden word`). The pressed choice SHALL be the one that applies next (as today).
+**MYST-11.1** *(Changed by `.kiro/specs/mode-switch-now/`: the last sentence is new.)* THE mode selector SHALL have three choices: Spell, Say It and Mystery. The Mystery button SHALL be labelled "Mystery" and SHALL have an accessible name that says what it does (`Mystery mode: guess the letters of a hidden word`). The pressed choice SHALL be the mode shown now: it switches the game at once (MYST-11.3), or, while an outcome is showing, the one that applies next. Tapping the pressed choice SHALL do nothing.
 
 **MYST-11.2** Mystery SHALL be available for built-in packs and for custom packs.
 
-**MYST-11.3** WHEN the mode is changed during a round, THE change SHALL apply at the next round (REQ-9.2). This SHALL hold for every pair of modes, including when the round in progress is a Mystery round.
+**MYST-11.3** *(Changed by `.kiro/specs/mode-switch-now/`; it used to say that every change applies at the next round, for every pair of modes, including from a Mystery round.)* WHEN the mode is changed while a word is being heard or typed (`listening`, `typing`, `feedback-miss`) or while a Mystery round is `guessing`, THE change SHALL apply at once: into Mystery the current word is dropped and a Mystery round starts with a word from the bag; out of Mystery the round is dropped and a round chosen by the practice engine starts. WHEN the outcome of a round is showing (`feedback-correct`, `reveal`, Mystery `solved`, or the word revealed), THE outcome SHALL finish and the change SHALL apply at the next round (REQ-9.2). A dropped Mystery round SHALL record nothing and SHALL NOT touch the practice engine (MYST-10).
 
-**MYST-11.4** THE round reducer in `shared/logic/round.ts` SHALL change only as far as switching needs: the `mode` and `pendingMode` types and `SET_MODE` accept `'mystery'`. `START` SHALL NOT start a Mystery round and SHALL never make `mode` become `'mystery'`. All existing round behaviour and tests SHALL stay the same.
+**MYST-11.4** *(Changed by `.kiro/specs/mode-switch-now/`.)* THE round reducer in `shared/logic/round.ts` SHALL change only as far as switching needs: the `mode` and `pendingMode` types and `SET_MODE` accept `'mystery'`, and `SET_MODE` follows REQ-9.1 and REQ-9.2 as changed by `mode-switch-now` (a switch to Mystery sends the round store to `idle` with `mode` 'mystery' and the effect `drop`). `START` SHALL NOT start a Mystery round and SHALL never make `mode` become `'mystery'`. The Mystery reducer gets one event, `CANCEL`, that returns a `guessing` round to `idle` without finishing it. All other existing round behaviour and tests SHALL stay the same.
 
 **MYST-11.5** The chosen mode SHALL stay when the child changes pack or comes back from the grown-ups area, as today.
 

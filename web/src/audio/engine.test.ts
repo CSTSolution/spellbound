@@ -1243,3 +1243,75 @@ describe('AudioEngine — stopVoice (quiet-autoplay QA-5.1)', () => {
     expect(rec.sourcesStarted).toBe(3);
   });
 });
+
+// ---------------------------------------------------------------------------
+// 10. stopVoice and a late voice (mode-switch-now MS-8)
+// ---------------------------------------------------------------------------
+
+describe('AudioEngine — a voice that a mode switch dropped', () => {
+  it('a /api/say clip that arrives after stopVoice never plays and does not fall back to speech', async () => {
+    const { ctx, rec } = makeFakeCtx();
+    const spoken: string[] = [];
+    setUtteranceFactory((text: string): UtteranceLike => {
+      spoken.push(text);
+      return { lang: 'en-US', rate: 0.8, onend: null, onerror: null };
+    });
+    setSpeechSynthOverride({
+      speak(u) {
+        u.onend?.();
+      },
+      cancel() {},
+    });
+    const engine = new AudioEngine(() => ctx, failingFetch);
+    let reply: (r: Awaited<ReturnType<SayFetcher>>) => void = () => undefined;
+    engine.setSayFetcher(
+      () =>
+        new Promise((resolve) => {
+          reply = resolve;
+        }),
+    );
+
+    const pending = engine.speakEntry({ word: 'pumpkin' });
+    await Promise.resolve();
+    engine.stopVoice(); // the round was dropped while the clip was loading
+    reply({ kind: 'audio', bytes: mp3Buffer() });
+
+    expect(await pending).toBe('none');
+    expect(rec.sourcesStarted).toBe(0);
+    expect(spoken).toEqual([]);
+  });
+
+  it('a built-in word still loading when stopVoice is called never starts', async () => {
+    const { ctx, rec } = makeFakeCtx();
+    let release: (b: ArrayBuffer) => void = () => undefined;
+    const slowFetch = (): Promise<ArrayBuffer> =>
+      new Promise((resolve) => {
+        release = resolve;
+      });
+    const engine = new AudioEngine(() => ctx, slowFetch);
+    const pending = engine.speakEntry({ word: 'cat', audioUrl: '/audio/words/cat.mp3' });
+    await Promise.resolve();
+    engine.stopVoice();
+    release(mp3Buffer());
+    expect(await pending).toBe('none');
+    expect(rec.sourcesStarted).toBe(0);
+  });
+
+  it('the rest of a letter sequence does not play after stopVoice', async () => {
+    const { ctx, rec } = makeFakeCtx();
+    const engine = new AudioEngine(() => ctx, fakeFetch);
+    engine._sleepFn = async () => {
+      engine.stopVoice(); // the switch happens in the gap after the first letter
+    };
+    await engine.playLetterSequence('cat');
+    expect(rec.sourcesStarted).toBe(1);
+  });
+
+  it('a new voice started right after stopVoice plays normally', async () => {
+    const { ctx, rec } = makeFakeCtx();
+    const engine = new AudioEngine(() => ctx, fakeFetch);
+    engine.stopVoice();
+    expect(await engine.speakEntry({ word: 'cat', audioUrl: '/audio/words/cat.mp3' })).toBe('audio');
+    expect(rec.sourcesStarted).toBe(1);
+  });
+});

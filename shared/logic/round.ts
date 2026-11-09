@@ -6,7 +6,8 @@
  * is described as plain RoundEffect objects for the caller to execute.
  *
  * Refs: REQ-2.3, REQ-2.4, REQ-2.6, REQ-2.7, REQ-3.1–REQ-3.5,
- *       REQ-4.1, REQ-4.5, REQ-7.1, REQ-8.1, REQ-9.2.
+ *       REQ-4.1, REQ-4.5, REQ-7.1, REQ-8.1, REQ-9.1, REQ-9.2 (as changed by
+ *       `.kiro/specs/mode-switch-now/`).
  */
 
 import type { WordEntry, RoundState, GameMode } from '../types/index.js';
@@ -37,7 +38,12 @@ export type RoundEffect =
   | { type: 'speakWord'; word: string }
   | { type: 'spellLetters'; word: string }
   | { type: 'srs'; word: string; outcome: 'correct' | 'missed' }
-  | { type: 'timer'; ms: number; event: RoundEvent };
+  | { type: 'timer'; ms: number; event: RoundEvent }
+  /**
+   * Forget the old round (mode-switch-now): cancel its timers, ignore the end
+   * of its audio, stop the voice. Run by the store before listeners are told.
+   */
+  | { type: 'drop' };
 
 // ---------------------------------------------------------------------------
 // Initial state
@@ -176,11 +182,50 @@ export function roundReducer(
 
     // -----------------------------------------------------------------------
     case 'SET_MODE': {
+      // Changed by mode-switch-now (REQ-9.1, REQ-9.2). The mode already shown
+      // is a no-op: same state object, no effects, so no restart and no sound.
+      const shown = state.pendingMode ?? state.mode;
+
       if (state.phase === 'idle') {
+        if (event.mode === state.mode && state.pendingMode === null) return { state, effects: [] };
         return { state: { ...state, mode: event.mode, pendingMode: null }, effects: [] };
       }
-      // Mid-round: queue for next START; do not change current mode (REQ-9.2).
-      return { state: { ...state, pendingMode: event.mode }, effects: [] };
+
+      if (event.mode === shown) return { state, effects: [] };
+
+      // The outcome is showing: let it finish, apply at the next START.
+      if (state.phase === 'feedback-correct' || state.phase === 'reveal') {
+        return { state: { ...state, pendingMode: event.mode }, effects: [] };
+      }
+
+      // listening / typing / feedback-miss: switch at once. The word is
+      // dropped, not answered: no `srs` effect, whatever was typed or missed.
+      if (event.mode === state.mode) {
+        // Only a stale pendingMode differs from what is shown: just forget it.
+        return { state: { ...state, pendingMode: null }, effects: [] };
+      }
+      if (event.mode === 'mystery') {
+        // The host sees `idle` and starts a Mystery round with a bag word.
+        return {
+          state: { ...INITIAL_ROUND_STATE, mode: 'mystery' },
+          effects: [{ type: 'drop' }],
+        };
+      }
+
+      const target = state.target;
+      if (target === null) {
+        // Cannot happen outside idle; stay safe and just apply the mode.
+        return { state: { ...state, mode: event.mode, pendingMode: null }, effects: [] };
+      }
+      const audioEffect: RoundEffect =
+        event.mode === 'spell'
+          ? { type: 'speakWord', word: target.word }
+          : { type: 'spellLetters', word: target.word };
+      return {
+        // The SAME word, started again in the new mode.
+        state: { phase: 'listening', target, attempt: '', misses: 0, mode: event.mode, pendingMode: null },
+        effects: [{ type: 'drop' }, audioEffect],
+      };
     }
 
     // -----------------------------------------------------------------------

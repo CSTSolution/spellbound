@@ -1,6 +1,10 @@
 // @vitest-environment happy-dom
 /**
- * ModeSelector.test.ts — Three buttons, one pressed for every state (MYST-11.1, MYST-11.3).
+ * ModeSelector.test.ts — Three buttons, one pressed for every state (MYST-11.1).
+ *
+ * Changed by mode-switch-now: a click only calls `onSelect`; the toy screen
+ * decides what a tap does (see ToyScreen.switch.test.ts). The pressed button
+ * still follows `pendingMode ?? mode` of the round store.
  */
 import { describe, it, expect, vi } from 'vitest';
 import * as fc from 'fast-check';
@@ -18,6 +22,11 @@ function realStore(): RoundStore {
     recordSrs: vi.fn(),
     scheduleTimer: () => () => undefined,
   });
+}
+
+/** The simplest owner: every click goes straight to the round store. */
+function selectorFor(store: RoundStore) {
+  return createModeSelector({ store, onSelect: (mode) => store.dispatch({ type: 'SET_MODE', mode }) });
 }
 
 /** A store whose state is set by hand, with a count of live listeners. */
@@ -50,7 +59,7 @@ function pressed(root: HTMLElement): boolean[] {
 
 describe('createModeSelector', () => {
   it('has three buttons: Spell, Say It and Mystery', () => {
-    const root = createModeSelector({ store: realStore() });
+    const root = selectorFor(realStore());
     const buttons = Array.from(root.querySelectorAll('button'));
     expect(buttons).toHaveLength(3);
     expect(buttons.map((b) => b.textContent)).toEqual(['🔊 Spell', '🔡 Say It', '👻 Mystery']);
@@ -63,7 +72,7 @@ describe('createModeSelector', () => {
     for (const mode of modes) {
       for (const pendingMode of pendings) {
         const { store } = fakeStore({ ...INITIAL_ROUND_STATE, mode, pendingMode });
-        const root = createModeSelector({ store });
+        const root = createModeSelector({ store, onSelect: () => undefined });
         const p = pressed(root);
         expect(p.filter(Boolean)).toHaveLength(1);
         const effective = pendingMode ?? mode;
@@ -72,33 +81,46 @@ describe('createModeSelector', () => {
     }
   });
 
-  it('a click dispatches the right SET_MODE', () => {
+  it('a click calls onSelect with the right mode, and does not touch the store by itself', () => {
     const { store, dispatch } = fakeStore(INITIAL_ROUND_STATE);
-    const root = createModeSelector({ store });
+    const onSelect = vi.fn();
+    const root = createModeSelector({ store, onSelect });
     const [spell, sayIt, mystery] = Array.from(root.querySelectorAll('button'));
     mystery?.click();
     sayIt?.click();
     spell?.click();
-    expect(dispatch.mock.calls.map((c) => c[0])).toEqual([
-      { type: 'SET_MODE', mode: 'mystery' },
-      { type: 'SET_MODE', mode: 'say-it' },
-      { type: 'SET_MODE', mode: 'spell' },
-    ]);
+    expect(onSelect.mock.calls.map((c) => c[0])).toEqual(['mystery', 'say-it', 'spell']);
+    expect(dispatch).not.toHaveBeenCalled();
   });
 
   it('with the real store, Mystery is pressed at once when idle', () => {
     const store = realStore();
-    const root = createModeSelector({ store });
+    const root = selectorFor(store);
     Array.from(root.querySelectorAll('button'))[2]?.click();
     expect(store.getState().mode).toBe('mystery');
     expect(pressed(root)).toEqual([false, false, true]);
   });
 
-  it('with the real store, a choice made during a Spell round is pressed and queued', () => {
+  it('with the real store, a tap during a Spell word switches at once: the pressed button is the running mode', () => {
     const store = realStore();
-    const root = createModeSelector({ store });
+    const root = selectorFor(store);
     store.dispatch({ type: 'START', entry: { word: 'cat' }, mode: 'spell' });
-    Array.from(root.querySelectorAll('button'))[2]?.click();
+    Array.from(root.querySelectorAll('button'))[1]?.click(); // Say It
+    expect(store.getState().mode).toBe('say-it');
+    expect(store.getState().pendingMode).toBeNull();
+    expect(store.getState().phase).toBe('listening');
+    expect(pressed(root)).toEqual([false, true, false]);
+  });
+
+  it('with the real store, a tap while the outcome shows is pressed and waits', () => {
+    const store = realStore();
+    const root = selectorFor(store);
+    store.dispatch({ type: 'START', entry: { word: 'cat' }, mode: 'spell' });
+    store.dispatch({ type: 'AUDIO_DONE' });
+    for (const letter of 'cat') store.dispatch({ type: 'LETTER', letter });
+    store.dispatch({ type: 'SUBMIT' });
+    expect(store.getState().phase).toBe('feedback-correct');
+    Array.from(root.querySelectorAll('button'))[2]?.click(); // Mystery
     expect(store.getState().mode).toBe('spell');
     expect(store.getState().pendingMode).toBe('mystery');
     expect(pressed(root)).toEqual([false, false, true]);
@@ -106,7 +128,7 @@ describe('createModeSelector', () => {
 
   it('follows the store when it changes', () => {
     const fake = fakeStore(INITIAL_ROUND_STATE);
-    const root = createModeSelector({ store: fake.store });
+    const root = createModeSelector({ store: fake.store, onSelect: () => undefined });
     expect(pressed(root)).toEqual([true, false, false]);
     fake.set({ ...INITIAL_ROUND_STATE, mode: 'mystery' });
     expect(pressed(root)).toEqual([false, false, true]);
@@ -116,7 +138,7 @@ describe('createModeSelector', () => {
     fc.assert(
       fc.property(fc.array(fc.constantFrom(0, 1, 2), { maxLength: 20 }), (clicks) => {
         const store = realStore();
-        const root = createModeSelector({ store });
+        const root = selectorFor(store);
         const buttons = Array.from(root.querySelectorAll('button'));
         for (const i of clicks) buttons[i]?.click();
         expect(pressed(root).filter(Boolean)).toHaveLength(1);
@@ -127,12 +149,13 @@ describe('createModeSelector', () => {
 
   it('destroy() removes the listeners and is safe twice', () => {
     const fake = fakeStore(INITIAL_ROUND_STATE);
-    const root = createModeSelector({ store: fake.store });
+    const onSelect = vi.fn();
+    const root = createModeSelector({ store: fake.store, onSelect });
     expect(fake.listeners.size).toBe(1);
     root.destroy();
     expect(fake.listeners.size).toBe(0);
     Array.from(root.querySelectorAll('button'))[0]?.click();
-    expect(fake.dispatch).not.toHaveBeenCalled();
+    expect(onSelect).not.toHaveBeenCalled();
     expect(() => root.destroy()).not.toThrow();
   });
 });

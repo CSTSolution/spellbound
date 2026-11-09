@@ -58,7 +58,9 @@ export type MysteryEvent =
   | { type: 'GUESS'; letter: string }
   | { type: 'REVEAL_STEP' }
   | { type: 'HOLD_DONE' }
-  | { type: 'AUDIO_DONE' };
+  | { type: 'AUDIO_DONE' }
+  /** mode-switch-now: end a `guessing` round without finishing it. */
+  | { type: 'CANCEL' };
 
 export type MysterySfx = 'found' | 'spook' | 'correct' | 'reveal';
 
@@ -66,7 +68,12 @@ export type MysteryEffect =
   | { type: 'sfx'; name: MysterySfx }
   | { type: 'speakLetter'; letter: string }
   | { type: 'speakWord'; entry: WordEntry }
-  | { type: 'timer'; ms: number; event: MysteryEvent };
+  | { type: 'timer'; ms: number; event: MysteryEvent }
+  /**
+   * Forget the round (mode-switch-now): cancel its timers, ignore its late
+   * voice, stop the voice. Run by the store before listeners are told.
+   */
+  | { type: 'drop' };
 
 export const INITIAL_MYSTERY_STATE: MysteryState = {
   phase: 'idle',
@@ -310,6 +317,14 @@ export function mysteryReducer(state: MysteryState, event: MysteryEvent): Result
     case 'AUDIO_DONE': {
       if (!isEnded(state) || state.audioDone) return unchanged(state);
       return applyGate(state, { audioDone: true });
+    }
+
+    // -----------------------------------------------------------------------
+    case 'CANCEL': {
+      // mode-switch-now: only a round being guessed can be dropped. In `solved`
+      // and `reveal` the outcome finishes (MS-5). Not a finished round: no gate.
+      if (state.phase !== 'guessing') return unchanged(state);
+      return { state: INITIAL_MYSTERY_STATE, effects: [{ type: 'drop' }] };
     }
 
     // -----------------------------------------------------------------------

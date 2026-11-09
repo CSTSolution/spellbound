@@ -25,7 +25,7 @@ Rules for every task: TypeScript strict, no `any`, named exports only, `kebab-ca
 - [x] **3. Widen the mode type**
   In `shared/types/index.ts` add `GameMode = 'spell' | 'say-it' | 'mystery'` and use it for `RoundState.mode` and `pendingMode` (update the doc comments). In `shared/logic/round.ts`: `SET_MODE` takes `GameMode`; `START` keeps `'spell' | 'say-it'` and ignores a queued `'mystery'` (`design.md` 4.5). Nothing else in `round.ts` changes. Fix only the type errors this causes elsewhere.
   Tests in `round.test.ts`: `SET_MODE 'mystery'` idle applies at once and clears `pendingMode`; mid-round it queues; `START` with `pendingMode 'mystery'` starts with `event.mode` and never gives `mode 'mystery'`; every existing test passes unchanged. Property P17.
-  → Refs: MYST-11.3, MYST-11.4. Properties: P17.
+  → Refs: MYST-11.3, MYST-11.4. Properties: P17. *(The "mid-round it queues" test and P17's model were changed by `.kiro/specs/mode-switch-now/`: `SET_MODE` now switches at once in `listening`, `typing` and `feedback-miss`.)*
 
 - [x] **4. Mystery helpers**
   Create `shared/logic/mystery.ts` with the types, the constants (`MAX_WRONG` 6, `REVEAL_STEP_MS` 120, `HOLD_MS` 2000), `INITIAL_MYSTERY_STATE` and the helpers in `design.md` 3.2 (`isLetter`, `toLetter` by char code, `wordLetters`, `hasGuessableLetter`, `maskOf`, `missingLetters`, `wrongLetters`, `wrongCount`, `triesLeft`, `ghostStage`, `isSolved`, `missingCells`). Do not write the reducer yet.
@@ -96,7 +96,7 @@ Rules for every task: TypeScript strict, no `any`, named exports only, `kebab-ca
 - [x] **16. Mode selector**
   `ModeSelector.ts`: third button `👻 Mystery` with the accessible name in `design.md` 4.4, `aria-pressed` from `pendingMode ?? mode`, click dispatches `SET_MODE 'mystery'`. Check the three buttons wrap and stay at least 44 × 44 px at 320 px (add CSS in task 18 if they do not).
   Tests `ModeSelector.test.ts`: three buttons; exactly one pressed for every `mode`/`pendingMode` combination; a click dispatches the right `SET_MODE`; `destroy()` removes listeners.
-  → Refs: MYST-11.1, MYST-11.3.
+  → Refs: MYST-11.1, MYST-11.3. *(Changed by `.kiro/specs/mode-switch-now/`: a click now calls `onSelect`, and `ToyScreen` decides.)*
 
 - [x] **17. Mystery display and ghost**
   Create `web/src/components/MysteryDisplay.ts` (`Destroyable`) as in `design.md` 4.4, painting `viewOf`. `GhostDisplay.ts`: take `mystery` and `mysteryEl`; switch the view when `mystery.phase !== 'idle'`; hide the round message, the reveal line and the attempt element in that view; set `data-view`; stage classes `ghost--stage-0` to `-6`; add the `boo` face and `ghost--cheer`; bounce only on entering `solved` and not under reduced motion; `destroy()` removes both subscriptions. The existing round view does not change.

@@ -108,6 +108,10 @@ const store = createRoundStore({
 
   spellLetters: roundAudio.spellLetters,
 
+  // A dropped round (a mode switch) stops its voice and any late /api/say result.
+  stopVoice: () => {
+    engine.stopVoice();
+  },
   recordSrs: (word, outcome) => {
     practice.record(word, outcome);
   },

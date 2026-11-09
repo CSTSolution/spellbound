@@ -4,7 +4,8 @@
  * a fake practice engine with spies, a fake audio engine, fake timers and a
  * seeded random source. No network, no real audio, no IndexedDB.
  *
- * Refs: MYST-1.2, MYST-2, MYST-7, MYST-8, MYST-9.5, MYST-10, MYST-11.3, MYST-15.
+ * Refs: MYST-1.2, MYST-2, MYST-7, MYST-8, MYST-9.5, MYST-10, MYST-11.3 (as changed by
+ * mode-switch-now), MYST-15.
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -54,17 +55,19 @@ function makeEngine() {
     .fn<(entry: WordEntry, opts?: { isCurrent?: () => boolean }) => Promise<'audio' | 'speech' | 'none'>>()
     .mockResolvedValue('audio');
   const playWord = vi.fn<(word: string) => Promise<boolean>>().mockResolvedValue(true);
+  const stopVoice = vi.fn();
   const engine = {
     play,
     playWord,
     playLetter,
     playLetterSequence: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
     speakEntry,
+    stopVoice,
     setQuiet: vi.fn(),
     isQuiet: false,
     onError: undefined,
   } as unknown as AudioEngine;
-  return { engine, play, playLetter, speakEntry, playWord };
+  return { engine, play, playLetter, speakEntry, playWord, stopVoice };
 }
 
 async function flush(): Promise<void> {
@@ -459,52 +462,72 @@ describe('progress is not touched', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Switching modes (REQ-9.2 for every pair)
+// Switching modes (changed by mode-switch-now: a tap switches at once while a
+// word is heard or typed; during an outcome it waits. More in
+// ToyScreen.switch.test.ts.)
 // ---------------------------------------------------------------------------
 
 describe('switching modes', () => {
-  it('choosing Mystery during a Spell round applies at the next round', async () => {
+  it('choosing Mystery during a Spell round switches at once and drops the word', async () => {
     const r = await makeRig({ mode: 'spell' });
     expect(r.store.getState().phase).toBe('typing');
     r.click('Mystery mode');
-    expect(r.store.getState().pendingMode).toBe('mystery');
-    expect(r.strip().dataset['view']).toBe('round'); // the Spell round goes on
-    expect(r.store.getState().mode).toBe('spell');
+    expect(r.strip().dataset['view']).toBe('mystery'); // no waiting for the word to end
+    expect(r.cells().length).toBeGreaterThan(0);
+    expect(r.store.getState().mode).toBe('mystery');
+    expect(r.store.getState().pendingMode).toBeNull();
+    expect(r.store.getState().phase).toBe('idle');
+    expect(r.practice.next).toHaveBeenCalledTimes(1); // only for the dropped Spell round
+    expect(r.practice.record).not.toHaveBeenCalled();
+    r.teardown();
+  });
 
+  it('choosing Mystery while the Spell outcome shows waits, and applies at the next word', async () => {
+    const r = await makeRig({ mode: 'spell' });
     const word = r.store.getState().target?.word ?? '';
     for (const l of word) press(l);
     press('Enter');
     expect(r.store.getState().phase).toBe('feedback-correct');
+    r.click('Mystery mode');
+    expect(r.store.getState().pendingMode).toBe('mystery');
+    expect(r.strip().dataset['view']).toBe('round'); // the outcome finishes first
     await vi.advanceTimersByTimeAsync(2000);
 
     expect(r.strip().dataset['view']).toBe('mystery');
     expect(r.store.getState().mode).toBe('mystery');
     expect(r.store.getState().pendingMode).toBeNull();
     expect(r.store.getState().phase).toBe('idle');
-    expect(r.practice.next).toHaveBeenCalledTimes(1); // only for the Spell round
-    expect(r.practice.record).not.toHaveBeenCalled(); // (the fake store handler records nothing)
-    r.teardown();
-  });
-
-  it('choosing Say It during a Mystery round applies at the next round', async () => {
-    const r = await makeRig({ mode: 'mystery' });
-    r.click('Say It mode');
-    expect(r.strip().dataset['view']).toBe('mystery'); // this round goes on
-    expect(r.cells().length).toBeGreaterThan(0);
-    r.solve();
-    await vi.advanceTimersByTimeAsync(2000);
-
-    expect(r.strip().dataset['view']).toBe('round');
-    expect(r.store.getState().mode).toBe('say-it');
-    expect(['listening', 'typing']).toContain(r.store.getState().phase);
     expect(r.practice.next).toHaveBeenCalledTimes(1);
     r.teardown();
   });
 
-  it('choosing Spell during a Mystery round applies at the next round', async () => {
+  it('choosing Say It during a Mystery round switches at once', async () => {
+    const r = await makeRig({ mode: 'mystery' });
+    r.click('Say It mode');
+    expect(r.strip().dataset['view']).toBe('round');
+    expect(r.store.getState().mode).toBe('say-it');
+    expect(['listening', 'typing']).toContain(r.store.getState().phase);
+    expect(r.practice.next).toHaveBeenCalledTimes(1);
+    expect(r.stopVoice).toHaveBeenCalledTimes(1);
+    r.teardown();
+  });
+
+  it('choosing Spell during a Mystery round switches at once, and the old reveal timers are gone', async () => {
     const r = await makeRig({ mode: 'mystery' });
     r.click('Spell mode');
+    expect(r.strip().dataset['view']).toBe('round');
+    expect(r.store.getState().mode).toBe('spell');
+    expect(r.practice.next).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(r.practice.next).toHaveBeenCalledTimes(1); // nothing started a second round
+    r.teardown();
+  });
+
+  it('choosing Spell while the Mystery outcome shows waits, then applies', async () => {
+    const r = await makeRig({ mode: 'mystery' });
     r.missAll();
+    r.click('Spell mode');
+    expect(r.strip().dataset['view']).toBe('mystery'); // the reveal goes on
     await vi.advanceTimersByTimeAsync(120 * 10 + 2000);
     expect(r.strip().dataset['view']).toBe('round');
     expect(r.store.getState().mode).toBe('spell');
@@ -512,14 +535,15 @@ describe('switching modes', () => {
     r.teardown();
   });
 
-  it('choosing Mystery again after Spell, in the same Mystery round, keeps Mystery', async () => {
+  it('choosing Mystery again after Spell leaves a Mystery round, and one Spell word was asked for', async () => {
     const r = await makeRig({ mode: 'mystery' });
     r.click('Spell mode');
     r.click('Mystery mode');
+    expect(r.strip().dataset['view']).toBe('mystery');
     r.solve();
     await vi.advanceTimersByTimeAsync(2000);
     expect(r.strip().dataset['view']).toBe('mystery');
-    expect(r.practice.next).not.toHaveBeenCalled();
+    expect(r.practice.next).toHaveBeenCalledTimes(1); // the dropped Spell word only
     r.teardown();
   });
 

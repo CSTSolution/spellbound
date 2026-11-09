@@ -244,3 +244,120 @@ describe('destroy()', () => {
     expect(() => store.destroy()).not.toThrow();
   });
 });
+
+describe('CANCEL (mode-switch-now)', () => {
+  function setupWithStop() {
+    const order: string[] = [];
+    const timers: Timer[] = [];
+    const store = createMysteryStore({
+      playSfx: (name) => {
+        order.push(`sfx:${name}`);
+      },
+      speakLetter: (letter) => {
+        order.push(`letter:${letter}`);
+        return Promise.resolve();
+      },
+      speakWord: (entry) => {
+        order.push(`word:${entry.word}`);
+        return Promise.resolve();
+      },
+      stopVoice: () => {
+        order.push('stop-voice');
+      },
+      scheduleTimer: (ms, event, dispatch) => {
+        const t: Timer = {
+          ms,
+          event,
+          cancelled: false,
+          fired: false,
+          fire: () => {
+            if (t.cancelled) return;
+            t.fired = true;
+            dispatch(event);
+          },
+        };
+        timers.push(t);
+        return () => {
+          t.cancelled = true;
+        };
+      },
+    });
+    return { store, order, timers };
+  }
+
+  it('returns a guessing round to idle, stops the voice, and the voice stops before listeners run', () => {
+    const { store, order } = setupWithStop();
+    store.dispatch({ type: 'START', entry: cat, stepMs: 120 });
+    store.dispatch({ type: 'GUESS', letter: 'a' });
+    store.subscribe(() => order.push(`listener:${store.getState().phase}`));
+    order.length = 0;
+
+    store.dispatch({ type: 'CANCEL' });
+
+    expect(store.getState().phase).toBe('idle');
+    expect(order).toEqual(['stop-voice', 'listener:idle']);
+  });
+
+  it('is not a finished round: no word is said and no timer is started', () => {
+    const { store, order, timers } = setupWithStop();
+    store.dispatch({ type: 'START', entry: cat, stepMs: 120 });
+    store.dispatch({ type: 'CANCEL' });
+    expect(order.filter((o) => o.startsWith('word:'))).toEqual([]);
+    expect(timers).toEqual([]);
+  });
+
+  it('a solved round is left to finish: no stop, timers kept', () => {
+    const { store, order, timers } = setupWithStop();
+    store.dispatch({ type: 'START', entry: cat, stepMs: 120 });
+    for (const l of ['c', 'a', 't']) store.dispatch({ type: 'GUESS', letter: l });
+    expect(store.getState().phase).toBe('solved');
+    order.length = 0;
+    store.dispatch({ type: 'CANCEL' });
+    expect(store.getState().phase).toBe('solved');
+    expect(order).toEqual([]);
+    expect(timers.some((t) => t.cancelled)).toBe(false);
+  });
+
+  it('a late timer and a late voice of a finished round do not touch a round started after a cancel', async () => {
+    const { store, timers } = setupWithStop();
+    store.dispatch({ type: 'START', entry: cat, stepMs: 120 });
+    for (const l of ['c', 'a', 't']) store.dispatch({ type: 'GUESS', letter: l });
+    // let the first round end by its own gates
+    timers[0]?.fire();
+    await flush();
+    expect(store.getState().phase).toBe('idle');
+
+    store.dispatch({ type: 'START', entry: { word: 'dog' }, stepMs: 120 });
+    store.dispatch({ type: 'CANCEL' });
+    store.dispatch({ type: 'START', entry: { word: 'horse' }, stepMs: 120 });
+    timers[0]?.fire(); // an old timer fires again: it must do nothing
+    store.dispatch({ type: 'AUDIO_DONE' });
+    expect(store.getState().phase).toBe('guessing');
+    expect(store.getState().target?.word).toBe('horse');
+  });
+
+  it('does not stop the voice for an idle store or after destroy()', () => {
+    const { store, order } = setupWithStop();
+    store.dispatch({ type: 'CANCEL' });
+    expect(order).toEqual([]);
+    store.dispatch({ type: 'START', entry: cat, stepMs: 120 });
+    store.destroy();
+    store.dispatch({ type: 'CANCEL' });
+    expect(order).toEqual([]);
+  });
+
+  it('a throwing stopVoice does not stop the cancel', () => {
+    const store = createMysteryStore({
+      playSfx: () => undefined,
+      speakLetter: () => Promise.resolve(),
+      speakWord: () => Promise.resolve(),
+      stopVoice: () => {
+        throw new Error('no voice');
+      },
+      scheduleTimer: () => () => undefined,
+    });
+    store.dispatch({ type: 'START', entry: cat, stepMs: 120 });
+    expect(() => store.dispatch({ type: 'CANCEL' })).not.toThrow();
+    expect(store.getState().phase).toBe('idle');
+  });
+});

@@ -104,9 +104,11 @@ The toy-core spec covers the single-screen toy experience: word playback, keypad
 
 ## REQ-9 Mode switching
 
-**REQ-9.1** WHEN the child or parent selects a different mode (Spell ↔ Say It), the system SHALL switch immediately and apply the new mode from the next round.
+> **Changed by `.kiro/specs/mode-switch-now/`.** REQ-9.1 and REQ-9.2 used to say that a switch waits for the next round. A child saw the button change while the screen stayed in the old mode, so that is replaced.
 
-**REQ-9.2** WHEN a round is in progress and the mode is switched, the system SHALL complete the current round in the existing mode before applying the switch.
+**REQ-9.1** WHEN the child or parent selects a different mode (Spell, Say It or Mystery) while the word is being heard or typed (round phases `listening`, `typing`, `feedback-miss`), the system SHALL switch at once. Spell ↔ Say It SHALL keep the same word and restart it in the new mode (attempt cleared, misses 0, the new mode's audio plays). A switch into or out of Mystery SHALL drop the current word and start a round of the new mode straight away. The dropped word SHALL record nothing. Selecting the mode that is already shown as pressed SHALL do nothing.
+
+**REQ-9.2** WHEN the outcome of a round is showing (`feedback-correct`, `reveal`) and the mode is switched, the system SHALL let the outcome finish and SHALL apply the new mode at the next round. *(Was: this applied to every phase of a round in progress.)*
 
 ---
 
