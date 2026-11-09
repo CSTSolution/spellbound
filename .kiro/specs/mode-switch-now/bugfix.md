@@ -33,6 +33,7 @@ Decided by Son. Numbers are used in the tests.
 | MS-12 | Reveal letters, the no-voice hint (`WORD: ...`), Replay and Hear it show the right thing for the new round straight after a switch. |
 | MS-13 | Changing pack, leaving for the grown-ups area and coming back behave as before, and the chosen mode stays (MYST-11.5). |
 | MS-14 | The keypad does not move and no key gets smaller (MYST-18). No layout is added. |
+| MS-15 | When the toy screen closes (a pack change, or Grown-ups opening), its teardown stops the voice (`engine.stopVoice()`) before the next screen mounts. Nothing of the old screen is heard after that: not the rest of a Say It letter sequence, not a late word clip, not a late `/api/say` result. The stop never cuts off the new screen's first word. |
 
 ## Reproduction steps
 
@@ -119,10 +120,35 @@ the case that needs both stores; `ModeSelector` stays simple.
 
 No layout, CSS or key size changes (MS-14).
 
+### MS-15: the voice keeps talking when the toy screen closes
+
+An older bug, found in the same hand check. Measured:
+
+- Changing pack during Say It's letters plays both letter sequences at once:
+  the clips start 200 ms apart instead of 400 ms.
+- Opening Grown-ups during Say It's letters lets the letters carry on over the
+  "Grown-ups only" screen.
+
+Root cause: the teardown returned by `mountToyScreen` removes listeners and
+timers, but never stops the voice. `AudioEngine` is one shared object, so its
+clips outlive the screen that started them.
+
+Fix: `teardown()` in `web/src/screens/ToyScreen.ts` calls `engine.stopVoice()`.
+Order, checked in `web/src/main.ts`: `switcher.show(mount)` calls `clear()`
+first, which runs the old teardown, and only then calls `mount` for the next
+screen. So the old voice is stopped before the new screen exists. The new
+screen's first word cannot be cut off, because it starts later still: after
+the splash is dismissed, or (with no splash) after `practice.loadPack` has
+resolved in a later microtask. `stopVoice` bumps the engine's voice epoch, so
+it only affects audio started before it. The call is made once, on the first
+teardown only (`tornDown` guard), and `ToyScreen` is the only place that
+needs it: `main.ts` and the screen switcher do not change.
+
 ## Regression tests
 
 | Test | Where | Verifies |
 |------|-------|----------|
+| Teardown calls `engine.stopVoice()` once, even if called twice; a mount with the same engine afterwards is not stopped | `web/src/screens/ToyScreen.test.ts` | MS-15 |
 | `SET_MODE` for every phase and every mode pair | `shared/logic/round.test.ts` | MS-1 to MS-6 |
 | Property: random events mixed with mode taps: shown mode matches the running round, attempt valid, no `srs` from a drop | `shared/logic/round.test.ts` | MS-1, MS-7, MS-10 |
 | `CANCEL` in every Mystery phase; property: never emits an effect other than `drop` | `shared/logic/mystery.test.ts` | MS-3, MS-4, MS-5 |

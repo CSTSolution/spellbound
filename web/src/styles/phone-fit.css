@@ -3,14 +3,17 @@
  *
  * Loaded last (main.ts), so for equal specificity these rules win over
  * shell.css, keypad.css, mystery.css and parent.css. Above 479 px wide nothing
- * here applies except the safe-area padding, which is 0 where there is no
- * notch or home bar: desktop and tablets look as before.
+ * here applies except the safe-area padding (0 where there is no notch or home
+ * bar) and, from stable-keypad, the T1 rules at heights up to 939 px. Wide and
+ * tall screens (940 px and up) look as before.
  *
  * Spec: .kiro/specs/phone-fit/ (design.md has the height budget).
+ * stable-keypad.css (loaded after this file) fixes the LCD height.
  *
  * Tiers (media queries on width and height, no user-agent checks):
  *   safe areas  every width        padding from env(safe-area-inset-*)
- *   T1          max-width 479px    one-row bar, controls row, 4-row keypad
+ *   T1          max-width 479px, or min-width 480px and max-height 939px
+ *               one-row bar, controls row, 4-row keypad
  *   T3          max-width 359px    6 columns, Grown-ups as an icon
  *   T2          max-width 479px and max-height 600px   tighter LCD
  *
@@ -35,8 +38,11 @@ body {
   padding-left: env(safe-area-inset-left, 0px);
 }
 
-/* ── T1: phones, any height ─────────────────────────────────────────────── */
-@media (max-width: 479px) {
+/* ── T1: phones, any height; and wide screens that are not tall ─────────────
+ * The second query is stable-keypad SK-2: at 480 px wide and up, a viewport
+ * up to 939 px high (a laptop at 1280 x 800 or 1280 x 720) gets the same
+ * compact toy as a phone, because the roomy layout is about 880 px tall. */
+@media (max-width: 479px), (min-width: 480px) and (max-height: 939px) {
   /* One row: pack select + Grown-ups. The "Word pack" label stays in the DOM
      and keeps labelling the select; it is only not drawn. */
   .toy-bar {

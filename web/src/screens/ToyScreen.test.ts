@@ -28,6 +28,7 @@ import type { AudioEngine } from '../audio/engine.js';
 import type { PracticeEngine } from '../store/practice.js';
 import type { WordPack } from '../../../shared/types/index.js';
 import { setSpeechSynthOverride } from '../audio/speech-fallback.js';
+import { createScreenSwitcher } from './screen-switcher.js';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -74,6 +75,7 @@ function makeFakeEngine(): AudioEngine {
     playLetter: vi.fn<() => Promise<boolean>>().mockResolvedValue(true),
     playLetterSequence: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
     setQuiet: vi.fn(),
+    stopVoice: vi.fn(),
     isQuiet: false,
     preload: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
     onError: undefined,
@@ -660,5 +662,60 @@ describe('E10 — practice engine wiring', () => {
     await settle();
     expect(practice.next).not.toHaveBeenCalled();
     expect(store.getState().target).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// E11 — Closing the toy screen stops the voice (mode-switch-now MS-15)
+// ---------------------------------------------------------------------------
+
+describe('E11 — teardown stops the voice', () => {
+  it('stops the voice once, even when teardown is called twice', () => {
+    const { engine, teardown } = makeRig();
+    expect(engine.stopVoice).not.toHaveBeenCalled();
+    teardown();
+    expect(engine.stopVoice).toHaveBeenCalledTimes(1);
+    teardown();
+    expect(engine.stopVoice).toHaveBeenCalledTimes(1);
+  });
+
+  it('the screen switcher stops the old voice before the next screen mounts and speaks', async () => {
+    const log: string[] = [];
+    const engine = makeFakeEngine();
+    (engine.stopVoice as unknown as Mock).mockImplementation(() => {
+      log.push('stop');
+    });
+    const store = createRoundStore({
+      playSfx: vi.fn(),
+      speakWord: vi.fn((): Promise<void> => {
+        log.push('speak');
+        return Promise.resolve();
+      }),
+      spellLetters: vi.fn((): Promise<void> => {
+        log.push('letters');
+        return Promise.resolve();
+      }),
+      recordSrs: vi.fn(),
+      scheduleTimer: (ms, event, dispatch) => {
+        const id = setTimeout(() => dispatch(event), ms);
+        return () => clearTimeout(id);
+      },
+    });
+    const settings = createSettingsStore({ getItem: () => null, setItem: () => undefined }, null);
+    const switcher = createScreenSwitcher(document.body);
+    const mount = (el: HTMLElement): (() => void) => {
+      log.push('mount');
+      return mountToyScreen(el, store, engine, TEST_PACK, settings, makeFakePractice(), { showSplash: false });
+    };
+
+    switcher.show(mount);
+    await settle();
+    expect(log).toEqual(['mount', 'speak']);
+
+    // A pack change or Grown-ups: the old screen goes, then the next one starts.
+    switcher.show(mount);
+    await settle();
+    expect(log).toEqual(['mount', 'speak', 'stop', 'mount', 'speak']);
+    switcher.clear();
   });
 });

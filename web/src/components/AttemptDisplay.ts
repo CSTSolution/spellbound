@@ -31,10 +31,8 @@ export function createAttemptDisplay(opts: AttemptDisplayOptions): Destroyable {
   root.setAttribute('aria-atomic', 'false'); // announce each letter individually
   root.setAttribute('aria-label', 'Current attempt');
 
-  // Minimum height so the strip doesn't collapse when empty
-  root.style.minHeight = '2em';
-  root.style.letterSpacing = '0.25em';
-  root.style.textAlign = 'center';
+  // Minimum height, letter spacing and centring are in stable-keypad.css
+  // (they were inline here), so the narrow layouts can change them.
 
   let prevPhase = '';
 

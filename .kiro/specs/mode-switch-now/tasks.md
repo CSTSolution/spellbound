@@ -19,6 +19,7 @@ Spec: `bugfix.md` in this folder (rules MS-1 to MS-14). Spec first, then code, t
 - [x] **8. `web/src/components/ModeSelector.ts`**: `onSelect` replaces the dispatch (MS-6).
 - [x] **9. `web/src/screens/ToyScreen.ts`**: `selectMode`, Mystery `stopVoice`, `roundBegun`, reveal letters cleared before a Mystery round (MS-3, MS-4, MS-10, MS-12).
 - [x] **10. `web/src/main.ts`**: `stopVoice: () => engine.stopVoice()` for the round store (MS-8).
+- [x] **10b. `web/src/screens/ToyScreen.ts`**: teardown calls `engine.stopVoice()` once, before the next screen mounts (MS-15). `main.ts` is unchanged: `switcher.show` already tears the old screen down before it mounts the new one.
 
 ## Tests
 
@@ -31,14 +32,21 @@ Spec: `bugfix.md` in this folder (rules MS-1 to MS-14). Spec first, then code, t
 - [x] **17. `web/src/audio/engine.test.ts`**: a late `/api/say` clip and a late built-in clip after `stopVoice` never play; a letter sequence ends.
 - [x] **18. `web/src/screens/ToyScreen.mystery.test.ts`**: the "applies at the next round" tests now describe the new rules.
 - [x] **19. `web/src/screens/ToyScreen.switch.test.ts`** (new): exactly one round in each direction, nothing recorded, quiet stays silent, rapid tapping leaves one round, outcomes wait, splash, remount.
+- [x] **19b. `web/src/screens/ToyScreen.test.ts`** (E11): teardown stops the voice once; through the screen switcher the stop comes before the next screen's first word (MS-15). The fake engines in `ToyScreen.{test,lifecycle,mystery.lifecycle,quiet,replay}.test.ts` got a `stopVoice` spy.
 
 ## Checks (the operator runs these)
 
-- [ ] **20. Type-check, then `vitest --run`, and send any failure back.**
-- [ ] **21. Hand check in a browser, phone width (320 px) and desktop:**
+- [x] **20. Type-check, then `vitest --run`, and send any failure back.**
+- [x] **21. Hand check in a browser, phone width (320 px) and desktop:**
   tap each mode button during a word, during the "try again" moment, during the cheer and during a reveal; in Mystery while guessing and while the word shows;
   tap the same button twice; tap fast across all three buttons;
   with quiet mode on, switch and press Replay;
   with a custom pack and no browser voice, check the `WORD: ...` line;
   change pack and visit the grown-ups area and come back, and check the mode stays;
   check that the keypad does not move at any switch.
+- [x] **22. Hand check for MS-15:** in Say It, while the letters are playing, change pack: only one letter sequence is heard (clips 400 ms apart). Repeat with Grown-ups: the letters stop at once and stay silent on the "Grown-ups only" screen. Come back: the first word still plays.
+
+**Hand check, Nov 9 (Claude Code, built-in browser at 320x568, 390x664 and 1280x720):**
+- All passed: a tap during a word, during try again and during Mystery guessing switches at once, and the old clip stops. Reveal and the Mystery ending finish first, then the tap applies. The active button does nothing. Fast tapping across all three buttons leaves one round. Quiet mode stays silent through every switch, and Replay still speaks. Dropped words left the saved cards unchanged, and a real reveal changed them. The mode stays after a pack change and after the grown-ups area.
+- MS-15: a pack change during letters plays one sequence (clips about 410 ms apart, was about 200 ms). Opening Grown-ups during letters: no clip after that.
+- Audio was checked by counting clip starts, not by ear. The `WORD: ...` line with no browser voice is covered by a test, not by hand.

@@ -1,0 +1,145 @@
+/**
+ * stable-keypad.css — The keypad and the mode buttons stay where they are.
+ *
+ * Loaded last (main.ts). Spec: .kiro/specs/stable-keypad/ (SK-1 to SK-4).
+ *
+ * Two things moved the keypad when the mode or the state changed:
+ *   1. The LCD took the height of its content, and that differs by mode and by
+ *      state (Spell typing, the reveal, Mystery). Now it has one minimum height
+ *      per layout, at least as tall as the tallest ordinary content, and the
+ *      content is centred in it (.lcd-strip already centres).
+ *   2. Replay is `hidden` in some Spell states, and on a roomy screen that took
+ *      its 60 px away. Now it keeps its place, unseen.
+ *
+ * The LCD heights are computed from the CSS, F being the LCD font size
+ * (--text-lcd-min: 24 px up to 480 px wide, 40 px from 800 px wide):
+ *   roomy   (480 px and up, 940 px high and up)   max(3.2 F + 142, 1.5 F + 190) px   (270 px at F = 40)
+ *   compact (T1 of phone-fit.css)                  3.2 F + 108 px   (185 px at F = 24)
+ *   short phones (T2)                              140 px
+ * The tallest ordinary content is the Spell reveal, or Spell with the `WORD:`
+ * hint: padding + ghost + message + 1.2 F (reveal or hint) + 2 F (attempt) + gaps.
+ * Mystery with a word that fits one row is a little shorter. A word too long
+ * for one row (more than 10 letters on a phone) wraps, as before, and makes
+ * the LCD taller: it is never clipped.
+ *
+ * Media queries on width and height only, no user-agent checks.
+ */
+
+/* ── The ghost is a block: no gap under it that depends on the page font ──
+ * An inline <svg> sits on the text baseline, which adds a few px that change
+ * with the font (the dyslexia font included). */
+.ghost-svg {
+  display: block;
+}
+
+/* ── The typed-answer line ────────────────────────────────────────────────
+ * These three declarations were inline styles in AttemptDisplay.ts. They are
+ * here so the narrow layouts can change them. */
+.lcd-attempt {
+  min-height: 2em;
+  letter-spacing: 0.25em;
+  text-align: center;
+}
+
+/* ── Replay keeps its place when it is hidden ─────────────────────────────
+ * `visibility: hidden` is not seen, not clicked, not focused and not read, like
+ * `.no-show`. The element keeps `hidden` and aria-hidden from ReplayButton.ts. */
+.toy-screen > .toy-shell > .replay-btn[hidden] {
+  display: flex;
+  visibility: hidden;
+}
+
+/* ── LCD: roomy layout (the default; the queries below override it) ───────
+ * Two terms, because the tallest content changes with F: the Spell reveal grows
+ * 3.2 F, Mystery only 1.5 F, and Mystery is taller below F = 27 (480 to 540 px). */
+.lcd-strip {
+  min-height: max(
+    calc(var(--text-lcd-min) * 3.2 + 142px),
+    calc(var(--text-lcd-min) * 1.5 + 190px)
+  );
+}
+
+/* ── LCD: compact layout (phones, and wide screens up to 939 px high) ─────── */
+@media (max-width: 479px), (min-width: 480px) and (max-height: 939px) {
+  .lcd-strip {
+    min-height: calc(var(--text-lcd-min) * 3.2 + 108px);
+  }
+
+  /* Ten typed letters take one row (19 characters: letters and spaces) in the
+     narrowest LCD: 228 px of 280 px at 320 px wide, 380 px of 440 px at F = 40. */
+  .lcd-attempt {
+    letter-spacing: 0.1em;
+  }
+
+  /* The longest Mystery message or wrong-letters line is 20 characters,
+     160 px (224 px in the fallback font), and the LCD is at least 280 px wide,
+     so one row is the size the text takes (MYST-18 stays true). */
+  .mystery-message,
+  .mystery-wrong {
+    min-height: 1.2em;
+  }
+}
+
+/* ── Mode buttons with the dyslexia font, on phones (SK-5) ────────────────
+ * base.css gives every button, and .mode-selector, `letter-spacing: 0.05em` and
+ * `word-spacing: 0.1em` when the dyslexia font is on. OpenDyslexic is already
+ * a wide face, and at 320 px the three labels with that spacing are wider than
+ * the row, so the row wrapped and Mystery fell onto a second row.
+ * Only these three short labels lose the extra spacing, and only on phone
+ * widths. Reading text (the LCD, Snap a list, the pack name, Replay) keeps it.
+ * The row stays on one line, and the buttons pad 4 px instead of 8 px at the
+ * sides. Height (min-height 44 px), labels and accessible names are unchanged.
+ * `.mode-btn.mode-btn` raises the specificity above base.css's
+ * `html[...] button:not(.key):not(.lcd-text)` rule. */
+@media (max-width: 479px) {
+  html[data-dyslexia-font='true'] .mode-selector {
+    flex-wrap: nowrap;
+    gap: 4px;
+  }
+
+  html[data-dyslexia-font='true'] .mode-selector .mode-btn.mode-btn {
+    letter-spacing: 0;
+    word-spacing: 0;
+    padding-left: 4px;
+    padding-right: 4px;
+    white-space: nowrap;
+  }
+}
+
+/* ── LCD and page: short phones (320 x 568 and the like) ──────────────────
+ * Every value is a little less than phone-fit.css T2; no tap target changes. */
+@media (max-width: 479px) and (max-height: 600px) {
+  .toy-bar {
+    padding-top: 2px;
+  }
+
+  .toy-screen {
+    padding-top: 2px;
+    gap: 4px;
+  }
+
+  .toy-screen > .toy-shell {
+    gap: 4px;
+    padding: 4px 8px 6px;
+  }
+
+  .lcd-strip {
+    min-height: 140px;
+    padding: 4px 8px;
+    gap: 2px;
+  }
+
+  .ghost-svg {
+    width: 40px;
+    height: 32px;
+  }
+
+  .mystery {
+    gap: 1px;
+  }
+
+  /* One row: 10 typed letters are 228 px of 280 px. */
+  .lcd-attempt {
+    min-height: 1.2em;
+  }
+}

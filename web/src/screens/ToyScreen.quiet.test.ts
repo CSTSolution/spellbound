@@ -72,6 +72,7 @@ function makeRig(opts: {
     ),
     speakEntry: vi.fn((_entry: unknown, _o?: unknown) => voiceDone()),
     setQuiet: vi.fn(),
+    stopVoice: vi.fn(),
     isQuiet: false,
     preload: vi.fn(() => Promise.resolve()),
     onError: undefined,

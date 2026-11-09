@@ -36,6 +36,7 @@ function setup(entry: WordEntry, played: boolean) {
     playWord,
     playLetterSequence: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
     setQuiet: vi.fn(),
+    stopVoice: vi.fn(),
     onError: undefined,
   } as unknown as AudioEngine;
 

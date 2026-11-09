@@ -19,7 +19,8 @@ import './styles/shell.css';
 import './styles/keypad.css';
 import './styles/parent.css';
 import './styles/mystery.css';
-import './styles/phone-fit.css'; // last: it overrides the phone-size rules above
+import './styles/phone-fit.css'; // overrides the phone-size rules above
+import './styles/stable-keypad.css'; // last: fixed LCD height, so nothing moves
 
 import { getDefaultEngine } from './audio/engine.js';
 import { createRoundStore } from './store/round.js';

@@ -17,6 +17,11 @@ only about 664 px, because of its toolbars.
 
 ## Expected behaviour
 
+> **Changed by `stable-keypad`:** the compact layout of this fix (tier T1) now
+> also applies to wide screens up to 939 px high, so a laptop fits without
+> scrolling. "Desktop looks the same as now" (FIT-5) holds from 940 px high.
+> The LCD also has one fixed minimum height (`stable-keypad.css`).
+
 In portrait, measured on page load with no scrolling, in Spell, Say It and
 Mystery Word, the bottom edge of the keypad is inside the viewport:
 

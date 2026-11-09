@@ -499,7 +499,13 @@ export function mountToyScreen(
 
   // ── Teardown ───────────────────────────────────────────────────────────
   function teardown(): void {
+    if (tornDown) return;
     tornDown = true;
+    // The engine is shared by every screen. Stop this screen's voice (the rest
+    // of a Say It letter sequence, a late clip, a late /api/say result) now:
+    // the screen switcher runs this before it mounts the next screen, so the
+    // new screen's first word is never cut off (mode-switch-now MS-15).
+    engine.stopVoice();
     window.removeEventListener('keydown', handleKeyDown);
     splash.removeEventListener('click', handleStart);
     splash.removeEventListener('keydown', handleSplashKey);

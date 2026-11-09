@@ -1,6 +1,6 @@
 # How we used Kiro to build Spellbound
 
-> **Draft, written Nov 8. Remove this box before submitting.** Every number comes from the repo or from Kiro's own session records on Nov 8. Re-count them on submission day. The phone results below are still open: fill them in after the real phone test, or cut the sentence.
+> **Draft, updated Nov 9. Remove this box before submitting.** Every number comes from the repo or from Kiro's own session records on Nov 9. Re-count them on submission day. The phone results below are still open: fill them in after the real phone test, or cut the sentence.
 
 Spellbound brings back the 1978 talking spelling toy as a free web app with a friendly ghost inside. It says a word, a child types it on a chunky keypad, and a parent can photograph this week's school list to turn it into the game. It is live at https://spellbound.cstsolution.com.
 
@@ -10,7 +10,7 @@ Spellbound was built with two AI agents, and we want that to be clear.
 
 | Who | What they did |
 |---|---|
-| **Kiro** (CLI 3.1.0, headless) | Wrote the steering files, all 15 specs, the app and server code, the tests and the deployment files. |
+| **Kiro** (CLI 3.1.0, headless) | Wrote the steering files, all 17 specs, the app and server code, the tests and the deployment files. |
 | **Claude Code** (Anthropic) | Operated Kiro. Wrote the product brief and the build log, reviewed the specs and the code, ran every type-check, test run, build and browser check, and sent failures back to Kiro. It also chose dependency and image versions, edited the hooks and ran the deployment. |
 | **Son Hoang** (founder, CST Solution) | Picked the concept and made the product calls, such as which model reads photos. Approved the deployment and every test that spent real AI credits, and listened to the voice before it shipped. |
 
@@ -22,11 +22,11 @@ Every change in behaviour went through a spec first. The agent's prompt says so,
 
 | | |
 |---|---|
-| Specs | 15: 8 feature specs and 7 bugfix specs |
+| Specs | 17: 8 feature specs and 9 bugfix specs |
 | Acceptance criteria | about 550, in EARS style |
-| Tasks | about 230 |
-| Kiro sessions | about 50 |
-| Code | about 14,500 lines of app code and 25,100 lines of tests |
+| Tasks | more than 250 |
+| Kiro sessions | about 55 |
+| Code | about 15,500 lines of app code and 27,200 lines of tests |
 
 We found three things specs gave us that prompting alone would not have:
 
@@ -49,14 +49,14 @@ Steering did more than keep the style consistent. Kiro used it to find our own m
 
 There are two hooks in `.kiro/hooks/`:
 
-- **Type-check and test on save**, for TypeScript under `shared/` and `web/src/`. Kiro's session records show it fired **605 times across 33 sessions**.
+- **Type-check and test on save**, for TypeScript under `shared/` and `web/src/`. Kiro's session records show it fired **685 times across 38 sessions**.
 - **Regenerate voice clips when a word pack changes.** It has not fired yet, because no pack has changed since we added it.
 
 We learned two things. Kiro will not edit its own hooks, since hooks run shell commands, so Claude Code made those changes. That is a boundary we like. And in headless runs, the session records show that a hook finished but not whether the checks passed, and Kiro's end-of-run reports still listed its work as unchecked. So the hook did not replace an explicit check: Claude Code still ran every one and sent the failures back.
 
 ## Property-based testing
 
-The tests use fast-check, with **224 property assertions across 58 test files**, inside a suite of **1,607 tests**. Each feature design lists its correctness properties before the code is written. Two of them caught real problems:
+The tests use fast-check, with **229 property assertions across 60 test files**, inside a suite of **1,769 tests**. Each feature design lists its correctness properties before the code is written. Two of them caught real problems:
 
 - **A word that never came up.** At the first practice-engine checkpoint, fast-check found a 6-word pack where one word was never picked in 180 turns. Kiro had warned this could happen. The fix went into the design rather than the test: a fairness rule now picks every word at least once in any window of 3n + 4 picks. The counterexample is now a regression test.
 - **A claim that was only sometimes true.** A Mystery Word property failed about one run in two. fast-check gave a short failing sequence: a finished round returns to idle, and idle has no letter cells by design. The property was wrong for that state, so Kiro corrected it and added a generator that always plays a word to its end, so the case now runs every time.
@@ -75,6 +75,8 @@ We did not use MCP, Kiro powers, Kiro Crew or the Kiro IDE. All of the work went
 
 - **Its memory of versions was old.** It first picked `@anthropic-ai/sdk` 0.39 and old Docker image tags. We checked each against the registry and pinned current releases.
 - **Tests with no layout can't see layout.** A hand measurement in a real browser showed the keypad moving under a child's finger during Mystery Word: the A key sat at 477 px, then 505, then 398. That became requirement MYST-18. Another measurement found the keypad running 156 px off a small phone screen, and keys 43.4 px wide against our 44 px rule. That became `phone-fit`.
+- **One fix can expose the next.** A mode tap used to wait until the word ended. Once `mode-switch-now` made it instant, a hand check showed the keypad jumping up to 35 px on the tap, and the mode buttons running off a laptop screen. That became `stable-keypad`, with one LCD height per screen size. The same check caught an older bug: changing pack during Say It played two letter sequences at once.
+- **Its layout arithmetic needed checking.** Kiro estimated 99 px spare at 390 x 664 and 30 px at 320 x 568. We measured 55.6 and 21. The layout still fits, but we now record the measurements as the source of truth.
 - **A fake can hide a bug.** Say It mode was silent in the browser while its smoke test passed, because the test used a fake audio engine. The `say-it-silent` regression tests now cover a missing audio file.
 - **The gate was in the wrong place.** The parent gate guarded only the photo screen, while Delete and Reset sat behind a confirm box a child could tap through. A browser walk-through found it, and `grown-ups-gate` fixed it.
 

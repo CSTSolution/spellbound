@@ -317,3 +317,15 @@ How Kiro was used while building Spellbound. This feeds the submission write-up,
 - **Did the hooks really fire headless?** We checked before claiming it. Kiro's session records show the type-check and test hook fired 605 times across 33 sessions, each with status `completed`. The records do not show whether the checks passed, and Kiro's end-of-run reports still listed its work as unchecked, so the hook did not replace the explicit runs. The voice hook has not fired, because no pack has changed since it was added.
 - **Who did what:** the log said a human wrote the brief and changed the hooks. Claude Code did both, so those lines are corrected above. In the specs, "human" means whoever operated Kiro.
 - **Narration measured, not guessed:** read locally by Kokoro, it runs 2:28, and 2:43 with pauses for the toy's sounds.
+
+## 2026-11-09: bugfix specs `mode-switch-now` and `stable-keypad`
+- **Why:** writing the video script showed that tapping a mode lit the button while the screen stayed in the old mode until the word ended. That was REQ-9.2, working as specified, and it looked broken. Son chose to fix it before filming.
+- **`mode-switch-now` (spec first, then code):** a tap during a word or a Mystery guess switches at once. Spell and Say It keep the same word and restart it. Mystery drops the word for a new one. `CORRECT!` and the revealed word finish first. A dropped word records nothing. Kiro updated REQ-9.1, REQ-9.2, P5 and the MYST-11 rules in their own specs, and a pure `planModeSwitch` plus an epoch counter in the store stop a late clip from moving the new round on.
+- **Failures sent back:** two type errors and two failing tests, over two rounds. All were in the tests: one asserted on a mock its own override had replaced, and one assumed the next word would be `cat`.
+- **What the hand check found:**
+  - The keypad jumped up to 35 px when a tap switched mode (at 390 x 664: 339.8 in Spell, 357.2 in a reveal, 375.2 in Mystery). The change had made an old layout difference much easier to notice.
+  - At 1280 x 800 the mode buttons ended at 916 px, so a laptop had to scroll.
+  - An older bug, read straight from a log of clip start times: changing pack during Say It played two letter sequences at once, 200 ms apart, and letters carried on over the Grown-ups screen. Teardown never stopped the voice.
+- **`stable-keypad`:** one LCD height per layout in every mode and state, and Replay keeps its slot when hidden. Laptops up to 939 px high get the compact toy. A connection error cut off Kiro's first attempt before it had written anything, so we ran the brief again. Kiro's estimates of the spare height were high on phones (99 and 30 px, against 55.6 and 21 measured). `tasks.md` holds the measured table.
+- **The dyslexia font at 320 x 568** wrapped the mode buttons and put Mystery 22 px off the screen. One Kiro round fixed it (SK-5).
+- **Result:** type-check clean, **1,769 tests pass** on every run, build OK. In the browser: one keypad position through every state at all six sizes, no key under 44 px, no sideways scroll, and one letter sequence after a pack change.

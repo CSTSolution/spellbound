@@ -12,7 +12,7 @@ const mysteryCss = readFileSync(new URL('./mystery.css', import.meta.url), 'utf8
 const indexHtml = readFileSync(new URL('../../index.html', import.meta.url), 'utf8');
 const mainTs = readFileSync(new URL('../main.ts', import.meta.url), 'utf8');
 
-const T1 = '(max-width: 479px)';
+const T1 = '(max-width: 479px), (min-width: 480px) and (max-height: 939px)';
 const T3 = '(max-width: 359px)';
 const T2 = '(max-width: 479px) and (max-height: 600px)';
 
@@ -320,10 +320,11 @@ describe('safe areas', () => {
     }
   });
 
-  it('is imported by main.ts after mystery.css and after every other style', () => {
+  it('is imported by main.ts after mystery.css, and only stable-keypad.css comes after it', () => {
     const imports = mainTs.split('\n').filter((l) => /^import '\.\/styles\//.test(l));
     expect(imports.length).toBeGreaterThan(0);
-    expect(imports[imports.length - 1]).toContain('phone-fit.css');
+    expect(imports[imports.length - 1]).toContain('stable-keypad.css');
+    expect(imports[imports.length - 2]).toContain('phone-fit.css');
     expect(mainTs.indexOf('phone-fit.css')).toBeGreaterThan(mainTs.indexOf('mystery.css'));
   });
 

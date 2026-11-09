@@ -70,6 +70,7 @@ function makeEngine(): AudioEngine {
     playLetter: vi.fn<() => Promise<boolean>>().mockResolvedValue(true),
     speakEntry: vi.fn<() => Promise<string>>().mockResolvedValue('audio'),
     setQuiet: vi.fn(),
+    stopVoice: vi.fn(),
     isQuiet: false,
     onError: undefined,
   } as unknown as AudioEngine;
