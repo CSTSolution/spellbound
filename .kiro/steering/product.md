@@ -14,7 +14,7 @@ Kiroween 2026 entry, category **Resurrection**, by CST Solution.
 |-----|-----------|
 | Children 6–10 | Practise spelling through play, not drill |
 | Parents | Upload this week's school list, check progress |
-| Teachers | Share a list by link |
+| Teachers | Share a list by link (a later version; not in v1) |
 
 Primary locale: Vietnam and Asia; English learners are first-class users.
 
@@ -40,7 +40,7 @@ Primary locale: Vietnam and Asia; English learners are first-class users.
 3. Snap-a-list: photo → server → clean word list → parent review → save.
 4. Spaced repetition on-device. Missed words return sooner; mastered ones slow down.
 5. Modes: **Spell** (hear it, type it), **Say It** (toy spells letter by letter), **Mystery Word** (guess the letters of a hidden word; the ghost slowly appears). Mystery Word never changes spaced repetition or the parent view. See `.kiro/specs/mystery-word/`.
-6. Parent view: this week's list, words mastered, tricky words, share link.
+6. Parent view: this week's list, words mastered, tricky words.
 7. Accessibility: big targets, keyboard-only playable, reduced-motion mode, quiet mode, dyslexia-friendly font option.
 
 ## Non-goals for v1
@@ -48,3 +48,4 @@ Primary locale: Vietnam and Asia; English learners are first-class users.
 - Payments or premium tiers
 - Classroom multiplayer
 - Analytics beyond on-device progress
+- Share links for teachers (a later spec; needs a server store)

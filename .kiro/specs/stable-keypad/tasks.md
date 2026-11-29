@@ -29,17 +29,17 @@ Spec: `bugfix.md` in this folder (rules SK-1 to SK-4). Spec first, then code, th
   For each size, in each of the 5 states, write down the A key top and the mode buttons' bottom; they must be equal in all states of that size:
   - states: (a) splash showing (read the toy under it, or dismiss and then reload without Space), (b) Spell listening, (c) Spell typing with 10 letters typed on a 10-letter word, (d) Spell "try again", (e) Spell correct, (f) Spell reveal, (g) Say It listening, (h) Say It typing, (i) Mystery guessing with a 10-letter word and 5 wrong letters, (j) Mystery solved, (k) Mystery word shown (6 wrong).
   - sizes:
-    - [ ] 320 x 568 (SK-3: spare below the mode buttons; estimate 30 px, target 40 px)
-    - [ ] 360 x 640 (spare at least 40 px; estimate 75)
-    - [ ] 375 x 667 (spare at least 40 px; estimate 102)
-    - [ ] 390 x 664 (spare at least 40 px; estimate 99)
-    - [ ] 1280 x 720 (no scroll: `scrollHeight` is at most 720; estimate: mode buttons end at 632)
-    - [ ] 1280 x 800 (no scroll; estimate 632)
-    - [ ] 1280 x 960 (roomy layout; no scroll; estimate: mode buttons end at 883.5)
-  - also at 320 x 568 and 1280 x 800: [ ] the dyslexia font on (the mode buttons may wrap to two rows at 320; they must still be at the same place in every state), [ ] quiet mode on (the LCD says `TAP REPLAY TO HEAR!`), [ ] a custom pack with no browser voice (the `WORD: ...` line shows), [ ] a custom word of 12 letters (wraps, is not clipped, does not overlap; the keypad may move for that word only), [ ] reduced motion on.
-  - [ ] No sideways scroll at 320 x 568. [ ] Every key is at least 44 x 44 px (inspect one key per row at 320 and at 1280 x 720).
-  - [ ] Compare the 390 x 664 LCD heights with the table in `bugfix.md` (the new value is 184.8 px in every state).
-  - [ ] Tell me which size fails and by how many px.
+    - [x] 320 x 568 (SK-3: spare below the mode buttons; estimate 30 px, target 40 px). Measured 21 px (A key top 257, mode buttons bottom 547). Short of the 40 px target by 19 px; SK-3 was relaxed to 16 px at this size (task 6e), so it passes the relaxed rule.
+    - [x] 360 x 640 (spare at least 40 px; estimate 75). Measured 43.6 px (A key top 344.4, mode buttons bottom 596.4).
+    - [x] 375 x 667 (spare at least 40 px; estimate 102). Measured 57.1 px (A key top 357.9, mode buttons bottom 609.9).
+    - [x] 390 x 664 (spare at least 40 px; estimate 99). Measured 55.6 px (A key top 356.4, mode buttons bottom 608.4).
+    - [x] 1280 x 720 (no scroll: `scrollHeight` is at most 720; estimate: mode buttons end at 632). Measured: mode buttons end at 670, spare 50 px, A key top 402.
+    - [x] 1280 x 800 (no scroll; estimate 632). Measured: mode buttons end at 710, spare 90 px, A key top 442.
+    - [ ] 1280 x 960 (roomy layout; no scroll; estimate: mode buttons end at 883.5). Not measured on Nov 9.
+  - also at 320 x 568 and 1280 x 800: [ ] the dyslexia font on (the mode buttons may wrap to two rows at 320; they must still be at the same place in every state), [ ] quiet mode on (the LCD says `TAP REPLAY TO HEAR!`), [ ] a custom pack with no browser voice (the `WORD: ...` line shows), [ ] a custom word of 12 letters (wraps, is not clipped, does not overlap; the keypad may move for that word only), [ ] reduced motion on. Measured on Nov 9 only for the dyslexia font, at 320x568, 360x640 and 1280x720: same positions as without it, mode labels 2 to 5 px wider than their buttons at 320 and still on one row (accepted). The other four were not recorded.
+  - [x] No sideways scroll at 320 x 568. Measured: none. [x] Every key is at least 44 x 44 px. Measured: no key under 44 px at any size.
+  - [x] Compare the 390 x 664 LCD heights with the table in `bugfix.md` (the new value is 184.8 px in every state). Measured: 184.8 px, one value in every state.
+  - [x] Tell me which size fails and by how many px. Result: none fails the rules as written; 320 x 568 has 21 px spare, 19 px under the original 40 px target.
 
 **Measured, Nov 9 (Claude Code, built-in browser, reloaded at each size, through every state and all three modes):**
 

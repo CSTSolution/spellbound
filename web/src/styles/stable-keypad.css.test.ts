@@ -354,8 +354,8 @@ describe('stable-keypad.css — estimated spare height below the mode buttons', 
     expect(total).toBeLessThanOrEqual(940);
   });
 
-  it('320x568: the estimate is recorded here (SK-3 asks for 40 px; this size is short of it)', () => {
-    // Same sum with the short-phone values of this file. A change to any of them shows up here.
+  it('320x568: estimate arithmetic only (30 px); the measured value is 21 px, see stable-keypad/tasks.md', () => {
+    // This checks the sum of the CSS values, not the rendered layout. Same sum with the short-phone values of this file. A change to any of them shows up here.
     const lcd = px(decl(mine, SHORT, '.lcd-strip', 'min-height'));
     const barPad = px(decl(mine, SHORT, '.toy-bar', 'padding-top'));
     const screenPad = px(decl(mine, SHORT, '.toy-screen', 'padding-top'));
