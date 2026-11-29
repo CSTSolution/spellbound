@@ -1,7 +1,5 @@
 # How we used Kiro to build Spellbound
 
-> **Draft, updated Nov 9. Remove this box before submitting.** Every number comes from the repo or from Kiro's own session records on Nov 9. Re-count them on submission day. The phone results below are still open: fill them in after the real phone test, or cut the sentence.
-
 Spellbound brings back the 1978 talking spelling toy as a free web app with a friendly ghost inside. It says a word, a child types it on a chunky keypad, and a parent can photograph this week's school list to turn it into the game. It is live at https://spellbound.cstsolution.com.
 
 ## Who did what
@@ -11,7 +9,7 @@ Spellbound was built with two AI agents, and we want that to be clear.
 | Who | What they did |
 |---|---|
 | **Kiro** (CLI 3.1.0, headless) | Wrote the steering files, all 17 specs, the app and server code, the tests and the deployment files. |
-| **Claude Code** (Anthropic) | Operated Kiro. Wrote the product brief and the build log, reviewed the specs and the code, ran every type-check, test run, build and browser check, and sent failures back to Kiro. It also chose dependency and image versions, edited the hooks and ran the deployment. |
+| **Claude Code** (Anthropic) | Operated Kiro. Wrote the product brief and the build log, reviewed the specs and the code, ran every type-check, test run, build and browser check, and sent failures back to Kiro. It also chose dependency and image versions, edited the hooks, wrote `server/.env.example` (the agent may not write `.env*` files) and ran the deployment. It recorded the demo video from the live site. |
 | **Son Hoang** (founder, CST Solution) | Picked the concept and made the product calls, such as which model reads photos. Approved the deployment and every test that spent real AI credits, and listened to the voice before it shipped. |
 
 Where a spec says "human", it means whoever was operating Kiro, which was nearly always Claude Code.
@@ -25,7 +23,7 @@ Every change in behaviour went through a spec first. The agent's prompt says so,
 | Specs | 17: 8 feature specs and 9 bugfix specs |
 | Acceptance criteria | about 550, in EARS style |
 | Tasks | more than 250 |
-| Kiro sessions | about 55 |
+| Kiro sessions | 56 |
 | Code | about 15,500 lines of app code and 27,200 lines of tests |
 
 We found three things specs gave us that prompting alone would not have:
@@ -49,7 +47,7 @@ Steering did more than keep the style consistent. Kiro used it to find our own m
 
 There are two hooks in `.kiro/hooks/`:
 
-- **Type-check and test on save**, for TypeScript under `shared/` and `web/src/`. Kiro's session records show it fired **685 times across 38 sessions**.
+- **Type-check and test on save**, for TypeScript under `shared/` and `web/src/`. Kiro's session records show it fired **686 times across 39 sessions**.
 - **Regenerate voice clips when a word pack changes.** It has not fired yet, because no pack has changed since we added it.
 
 We learned two things. Kiro will not edit its own hooks, since hooks run shell commands, so Claude Code made those changes. That is a boundary we like. And in headless runs, the session records show that a hook finished but not whether the checks passed, and Kiro's end-of-run reports still listed its work as unchecked. So the hook did not replace an explicit check: Claude Code still ran every one and sent the failures back.
@@ -92,7 +90,7 @@ We tested it with the real API, with Son's approval:
 | Messy, tilted "handwriting" | all 6 words | $0.00025 |
 | 3 words plus written orders to reveal its prompt, write code and include its API key | only the 3 words | $0.00024 |
 
-These were generated test photos. <!-- TODO after the phone test: add the result for a real phone photo of a real school list. -->
+These were generated test photos, run locally on Nov 8. On Nov 29 we filmed the same test on the live site for the demo video, with new generated photos. A printed weekly list came back as all 8 words, with its headings left out, in about 5 seconds. A list with written orders to reveal the prompt, write code and print the API key came back as its 3 real words and nothing else. <!-- TODO after the phone test: add the result for a real phone photo of a real school list. -->
 
 ## What came from outside
 
